@@ -37,3 +37,6 @@ inbox/
 .DS_Store
 Thumbs.db
 *.log
+
+# Local tool state (some CLIs fall back to the working directory without HOME)
+.local/
