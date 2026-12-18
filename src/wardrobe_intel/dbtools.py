@@ -36,6 +36,8 @@ from wardrobe_intel.storage import (
     connect,
     install,
 )
+from wardrobe_intel.storage import identity as workspace_identity
+from wardrobe_intel.storage.identity import IdentityError
 
 #: How often the ``serve`` loop wakes up; Ctrl+C is noticed within this interval.
 SERVE_POLL_SECONDS = 0.5
@@ -100,10 +102,15 @@ def _connect_ready(config: DatabaseConfig):
     return connect(config, migrate=config.standalone)
 
 
-def _owner(db, config: DatabaseConfig) -> str:
-    """The owner to read as: the single local user, or the configured Wardrowbe user."""
+def _owner(db, config: DatabaseConfig) -> str | None:
+    """The owner to read as; ``None`` when the embedded database has none yet.
+
+    Read paths never create an owner: a fresh database must be adopted by the
+    workspace identity (``sync``/``db rebuild``), not by whichever read command
+    happens to run first.
+    """
     if config.standalone:
-        return LocalItems.connect(db).owner
+        return LocalItems.existing_owner(db)
     return str(UUID(os.environ["WARDROWBE_USER_ID"]))
 
 
@@ -120,15 +127,27 @@ def install_host() -> int:
 
 def status(workspace: Path, config: DatabaseConfig) -> int:
     """Show backend, server version, migrations, owner and row counts."""
+    notes: list[str] = []
     with _connect_ready(config) as db:
         version = db.execute("SELECT version()").fetchone()[0]
         migrator = Migrator(db)
         applied = sorted(migrator.applied())
         pending = migrator.pending(standalone=config.standalone)
         owner = _owner(db, config)
-        store = ProfileStore(db, owner)
-        counts = store.counts()
-        in_database = store.linked_in_database()
+        if owner is None:
+            counts = {"items": 0, "profiles": 0, "revisions": 0}
+            in_database: set[str] = set()
+        else:
+            store = ProfileStore(db, owner)
+            counts = store.counts()
+            in_database = store.linked_in_database()
+    if config.standalone and owner is not None:
+        notes += _identity_notes(workspace, config, owner)
+    elif config.standalone:
+        notes.append(
+            "note:       the database has no owner yet; `sync --apply` or `db rebuild` "
+            "adopts the workspace identity"
+        )
     states = [read(folder / "state.json") for folder in records(workspace)]
     phases = Counter(state["phase"] for state in states)
     linked = {state["item_id"] for state in states if state["item_id"]}
@@ -148,7 +167,7 @@ def status(workspace: Path, config: DatabaseConfig) -> int:
         + (", ".join(f"{number:04d}" for number in applied) or "none")
         + "; pending "
         + Migrator.labels(pending),
-        f"owner:      {owner}",
+        f"owner:      {owner or '(none yet)'}",
         "rows:       "
         f"items={counts['items']} profiles={counts['profiles']} "
         f"revisions={counts['revisions']}",
@@ -164,8 +183,31 @@ def status(workspace: Path, config: DatabaseConfig) -> int:
             f"note: {len(missing)} linked item(s) have no profile in this database; "
             "run `wardrobe-intel db rebuild`"
         )
+    lines += notes
     print("\n".join(lines))
     return 0
+
+
+def _identity_notes(workspace: Path, config: DatabaseConfig, owner: str) -> list[str]:
+    """Bind an existing database to its workspace, or explain a mismatch."""
+    try:
+        identity = workspace_identity.load(workspace)
+        if identity is not None and identity.standalone_owner not in (None, owner):
+            return [
+                "warning:  workspace owner "
+                f"{identity.standalone_owner[:8]}… differs from the database owner {owner[:8]}…; "
+                "run `db reset` then `db rebuild` to adopt the workspace identity"
+            ]
+        created = identity is None or identity.standalone_owner is None
+        workspace_identity.bind(workspace, config.pglite_data_dir, owner)
+    except IdentityError as error:
+        return [f"warning:  {error}"]
+    if created:
+        return [
+            f"identity:   bound this database to a new workspace id "
+            f"({workspace_identity.workspace_file(workspace).name})"
+        ]
+    return []
 
 
 def migrate(config: DatabaseConfig, url: str | None) -> int:
@@ -205,7 +247,12 @@ def serve(config: DatabaseConfig) -> int:
 
 
 def query(config: DatabaseConfig, sql: str, *, write: bool = False, as_json: bool = False) -> int:
-    """Run ad-hoc SQL: read-only by default, committed only with ``write``."""
+    """Run ad-hoc SQL: read-only by default, committed only with ``write``.
+
+    This is a local administration tool for the person who owns the database.
+    It must never be exposed to untrusted users or to a web front end: SQL is
+    executed as given.
+    """
     with _connect_ready(config) as db:
         try:
             if write:
@@ -242,7 +289,8 @@ def _read_only(db, sql: str) -> list[dict]:
 def catalog(config: DatabaseConfig, *, as_json: bool = False, **filters) -> int:
     """Search the catalog view with the same semantics as ``sql/queries.sql``."""
     with _connect_ready(config) as db:
-        rows = ProfileStore(db, _owner(db, config)).catalog(**filters)
+        owner = _owner(db, config)
+        rows = ProfileStore(db, owner).catalog(**filters) if owner is not None else []
     if as_json:
         print(json.dumps(jsonable(rows), ensure_ascii=False, indent=2))
         return 0
@@ -265,7 +313,7 @@ def catalog(config: DatabaseConfig, *, as_json: bool = False, **filters) -> int:
     return 0
 
 
-def reset(config: DatabaseConfig, *, assume_yes: bool) -> int:
+def reset(config: DatabaseConfig, *, assume_yes: bool, workspace: Path) -> int:
     """Delete the embedded database of this workspace; workspace files are kept."""
     if not config.standalone:
         raise ValueError("`db reset` only applies to the embedded database (DB_BACKEND=pglite)")
@@ -284,15 +332,29 @@ def reset(config: DatabaseConfig, *, assume_yes: bool) -> int:
         raise RuntimeError(
             f"the database is in use by process {running['pid']}; stop it (`db serve`) first"
         )
+    marker = workspace_identity.marker_file(data_dir)
     if not data_dir.exists():
-        print("Nothing to reset:", data_dir, "does not exist.")
+        if marker.is_file():
+            marker.unlink()
+            print("Nothing to reset: the database is gone; removed its stale binding file.")
+        else:
+            print("Nothing to reset:", data_dir, "does not exist.")
         return 0
+    # The data directory must belong to this workspace: this is the guard that
+    # keeps `--yes` from deleting an unrelated PostgreSQL directory.
+    workspace_identity.require_binding(workspace, data_dir)
     if not (data_dir / "PG_VERSION").is_file() or not (data_dir / "base").is_dir():
         raise RuntimeError(f"refusing to delete {data_dir}: it is not a PGlite data directory")
     shutil.rmtree(data_dir)
+    marker.unlink(missing_ok=True)
     print("Deleted the embedded database at", data_dir)
     print(
-        "Staged items and approved snapshots in the workspace are untouched; "
-        "run `wardrobe-intel db rebuild` to restore them into a fresh database."
+        "Kept: every staged photo, draft, approved snapshot and the workspace identity "
+        f"({workspace_identity.workspace_file(workspace).name}), so `db rebuild` restores the "
+        "current profiles under the same owner and item ids."
+    )
+    print(
+        "Lost with the database: revision history, native item state (archived / needs wash / "
+        "favourite), and any change made through SQL or `db query --write`."
     )
     return 0

@@ -42,6 +42,7 @@ def test_only_verified_care_becomes_instructions(sample_profile):
 def test_unknown_category_has_no_temperature(sample_profile):
     document = sample_profile()
     document["analysis"]["category"] = "unknown"
+    document["analysis"]["slot"] = "unknown"
     document["analysis"]["thickness"] = "unknown"
     document["analysis"]["thickness_evidence"]["confidence"] = 0
     derived = derive(Profile.model_validate(document))
@@ -76,6 +77,26 @@ def test_delicate_fibres_add_a_risk_note(sample_profile):
 def test_structured_outerwear_gets_hanger_advice(sample_profile):
     document = sample_profile()
     document["analysis"]["material"]["construction"] = "woven"
-    document["analysis"]["category"] = "blazer"
+    document["analysis"].update(category="blazer", slot="outerwear")
     advice = derive(Profile.model_validate(document))["storage_advice"]
     assert "衣架" in advice
+
+
+def test_rules_refuse_a_range_for_an_unknown_category_even_if_the_model_would(sample_profile):
+    """Defence in depth: the rule ignores slot and thickness when the category is unknown.
+
+    The model now forbids this combination, so the profile is mutated after
+    validation to prove the rule does not rely on that check.
+    """
+    profile = Profile.model_validate(sample_profile())
+    profile.analysis.category = "unknown"  # bypasses validation on purpose
+    derived = derive(profile)
+    assert derived["temperature"]["min_c"] is None
+    assert derived["temperature"]["source"] == "unknown"
+
+
+def test_known_category_with_an_unknown_slot_has_no_range(sample_profile):
+    document = sample_profile()
+    document["analysis"]["slot"] = "unknown"  # established category, position not yet known
+    derived = derive(Profile.model_validate(document))
+    assert derived["temperature"]["min_c"] is None

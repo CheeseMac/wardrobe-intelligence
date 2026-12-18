@@ -18,7 +18,11 @@ def derive(profile: Profile) -> dict:
         bounds = [r.temp_min_c, r.temp_max_c]
         source = "user"
     elif (
-        a.slot in cfg["slots"]
+        # An unidentified garment has no defendable temperature range, even if a
+        # slot and thickness were guessed: the heuristic keys off both, so both
+        # must be established facts first.
+        a.category != "unknown"
+        and a.slot in cfg["slots"]
         and a.thickness in thicknesses
         and a.thickness_evidence.confidence >= 0.5
     ):

@@ -86,6 +86,13 @@ PgliteHost.stop()
 2. **预编译语句撞名。** psycopg 默认在第 5 次执行同一语句时自动 `PREPARE`，名字形如 `_pg3_0`；PGlite 的 socket 层把新连接接到同一个后端会话上，于是“已存在”。`connect_pglite()` 关闭了它。
 3. **守卫里的 `::regclass`。** `obj_description('public.clothing_items'::regclass)` 在表不存在时于规划期就报错，`AND` 短路救不了。用 `obj_description(to_regclass('…'), 'pg_class')`，表不存在时返回 NULL。
 4. **端口探测竞态。** 测试里“先 bind 0 拿端口再让宿主绑定”会偶发 `EADDRINUSE`；让宿主自己取端口再读 `host.port`。
+5. **只读命令顺手创建 owner。** `db status` 曾在空库里创建随机 owner，导致随后 `db rebuild` 无法采用工作区身份。读路径一律用 `LocalItems.existing_owner()`。
+6. **重置后的身份。** 只修“重建数据”不够：owner 与 item id 必须来自工作区，否则修订会报 `owner mismatch`（评审复现过）。回归测试：`tests/storage/test_end_to_end.py::test_identity_survives_reset_and_rebuild`。
+
+## 3.5 身份、归属与只读命令
+
+- 单机 owner 记在 `<workspace>/workspace.json`，数据目录旁有 `<data-dir>.wardrobe-intelligence.json` 绑定 workspace。**不要手改、删除或复制这两个文件到别的工作区**：前者决定已入库衣物还能不能被修订，后者是 `db reset` 的删除许可。
+- 只读命令（`db status`/`catalog`/`query`）**不会**在空库里创建 owner；身份只在 `sync`/`db rebuild`（`session.open_session`）时按工作区创建。写新的命令时保持这个分工：读路径 `LocalItems.existing_owner()`，写路径 `LocalItems.connect(db, preferred_owner=…)`。
 
 ## 4. 测试策略
 

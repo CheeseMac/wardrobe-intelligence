@@ -6,6 +6,7 @@ against the same data directory, exactly as a developer would run them.
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -163,3 +164,52 @@ def test_replayed_sync_after_rebuild_is_safe(cli, photo, sample_profile):
         items = LocalItems.connect(db)
         assert items.create(None, state["source_key"]) == state["item_id"]
         assert items.db.execute("SELECT count(*) FROM public.clothing_items").fetchone() == (1,)
+
+
+def test_identity_survives_reset_and_rebuild(cli, photo, sample_profile):
+    """The reviewer's scenario: reset, rebuild, then keep editing the same items."""
+    folders = stage_and_approve(cli, photo, sample_profile, names=NAMES[:1])
+    assert cli("sync", "--apply")[0] == 0
+    identity = json.loads((cli.workspace / "workspace.json").read_text(encoding="utf-8"))
+    marker_path = Path(str(cli.workspace / "pglite-data") + ".wardrobe-intelligence.json")
+    marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    assert marker["workspace_id"] == identity["workspace_id"]
+    owner = identity["standalone_owner"]
+    before = read(folders[0] / "state.json")
+    assert before["owner_id"] == owner and before["target"] == "pglite"
+
+    assert cli("db", "reset", "--yes")[0] == 0
+    assert not (cli.workspace / "pglite-data").exists() and not marker_path.exists()
+    assert cli("db", "rebuild")[0] == 0
+    after = read(folders[0] / "state.json")
+    assert after["item_id"] == before["item_id"] and after["owner_id"] == owner
+
+    # A new item staged after the rebuild syncs under the same owner.
+    inbox = cli.workspace.parent / "inbox2"
+    photo(inbox / "0002.png", "navy")
+    assert cli("stage", str(inbox))[0] == 0
+    items_dir = cli.workspace / "items"
+    new_folder = next(folder for folder in sorted(items_dir.iterdir()) if folder != folders[0])
+    document = sample_profile()
+    document["analysis"]["name"] = "第二件"
+    write(new_folder / "profile.json", document)
+    assert cli("approve", new_folder.name[:12])[0] == 0
+    assert cli("sync", "--apply")[0] == 0
+    assert read(new_folder / "state.json")["owner_id"] == owner
+
+    # And the original item can still be revised after the rebuild.
+    draft = read(folders[0] / "profile.json")
+    draft["analysis"]["aesthetics"]["premium_look"]["value"] = 91
+    write(folders[0] / "profile.json", draft)
+    assert cli("prepare-revision", folders[0].name[:12])[0] == 0
+    code, out = cli("revise", folders[0].name[:12], "--apply")
+    assert code == 0 and "Revised extension profile" in out, out
+    assert read(folders[0] / "state.json")["approved_hash"] != before["approved_hash"]
+
+
+def test_reset_refuses_a_directory_without_a_binding(cli):
+    data_dir = cli.workspace / "pglite-data"
+    (data_dir / "base").mkdir(parents=True)
+    (data_dir / "PG_VERSION").write_text("19", encoding="utf-8")
+    code, out = cli("db", "reset", "--yes")
+    assert code == 1 and "never initialised" in out and data_dir.exists()

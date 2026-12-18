@@ -25,6 +25,7 @@ def test_every_command_is_listed(capsys):
         "export",
         "attach",
         "resolve-attachment",
+        "migrate",
         "db",
     ]:
         assert command in out
@@ -110,7 +111,10 @@ def test_postgres_backend_needs_a_url(tmp_path, capsys):
     assert "only applies to the embedded database" in capsys.readouterr().err
 
 
-def test_db_reset_needs_confirmation(tmp_path, capsys):
+def test_db_reset_needs_confirmation_and_a_binding(tmp_path, capsys):
+    import json
+    import uuid
+
     workspace = tmp_path / "ws"
     data_dir = workspace / "pglite-data"
     data_dir.mkdir(parents=True)
@@ -121,13 +125,40 @@ def test_db_reset_needs_confirmation(tmp_path, capsys):
     assert main(["--workspace", str(workspace), "db", "reset"]) == 1
     assert "Refusing to delete" in capsys.readouterr().out and data_dir.exists()
 
-    (data_dir / "PG_VERSION").unlink()  # no longer recognisable as a PGlite data directory
+    # Without a workspace identity nothing may be deleted, even with --yes.
+    assert main(["--workspace", str(workspace), "db", "reset", "--yes"]) == 1
+    assert "never initialised" in capsys.readouterr().err and data_dir.exists()
+
+    # With an identity but no binding file next to the data directory: still refused.
+    workspace_id = str(uuid.uuid4())
+    workspace.mkdir(exist_ok=True)
+    (workspace / "workspace.json").write_text(
+        json.dumps({"schema": 1, "workspace_id": workspace_id, "standalone_owner": None}),
+        encoding="utf-8",
+    )
+    assert main(["--workspace", str(workspace), "db", "reset", "--yes"]) == 1
+    assert "was not created by" in capsys.readouterr().err and data_dir.exists()
+
+    # A binding that belongs to another workspace is refused as well.
+    (data_dir.parent / (data_dir.name + ".wardrobe-intelligence.json")).write_text(
+        json.dumps({"schema": 1, "workspace_id": str(uuid.uuid4())}), encoding="utf-8"
+    )
+    assert main(["--workspace", str(workspace), "db", "reset", "--yes"]) == 1
+    assert "another workspace" in capsys.readouterr().err and data_dir.exists()
+
+    # Bound correctly, but the directory is not a PGlite data directory.
+    (data_dir.parent / (data_dir.name + ".wardrobe-intelligence.json")).write_text(
+        json.dumps({"schema": 1, "workspace_id": workspace_id}), encoding="utf-8"
+    )
+    (data_dir / "PG_VERSION").unlink()
     assert main(["--workspace", str(workspace), "db", "reset", "--yes"]) == 1
     assert "not a PGlite data directory" in capsys.readouterr().err and data_dir.exists()
 
     (data_dir / "PG_VERSION").write_text("19")
     assert main(["--workspace", str(workspace), "db", "reset", "--yes"]) == 0
     assert not data_dir.exists() and workspace.exists()  # the workspace itself survives
+    assert (workspace / "workspace.json").exists()  # the identity survives for a rebuild
+    assert not (data_dir.parent / (data_dir.name + ".wardrobe-intelligence.json")).exists()
 
 
 def test_invalid_port_is_rejected(tmp_path, monkeypatch, capsys):

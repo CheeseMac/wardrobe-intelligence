@@ -165,6 +165,11 @@ def build_doc(folder: Path, state, allow_unknown: bool = False) -> dict:
         raise ValueError("verified care requires staged label/care photo")
     if review.brand_size_verified and "label" not in state["photos"]:
         raise ValueError("verified brand/size requires staged label photo")
+    for field, evidence in _evidences(analysis):
+        if evidence.photo_role is not None and evidence.photo_role not in state["photos"]:
+            raise ValueError(
+                f"{field}: evidence refers to a '{evidence.photo_role}' photo that was not staged"
+            )
     derived = derive(profile)
     return {
         "profile": profile.model_dump(mode="json"),
@@ -175,6 +180,17 @@ def build_doc(folder: Path, state, allow_unknown: bool = False) -> dict:
         ),
         "native_payload": native_payload(profile, derived),
     }
+
+
+def _evidences(analysis):
+    """Every judgement in an analysis that is allowed to point at a photo."""
+    yield "category", analysis.category_evidence
+    yield "thickness", analysis.thickness_evidence
+    yield "material.guess", analysis.material.guess_evidence
+    for name, axis in analysis.aesthetics:
+        yield f"aesthetics.{name}", axis.evidence
+    for index, tag in enumerate(analysis.styles):
+        yield f"styles[{index}]", tag.evidence
 
 
 def approve_one(folder: Path, allow_unknown: bool = False) -> None:
@@ -243,7 +259,7 @@ def revise_one(folder: Path, apply: bool = False, config: DatabaseConfig | None 
             json.dumps(doc["native_payload"], ensure_ascii=False),
         )
         return
-    with open_session(_config_for(folder, config)) as session:
+    with open_session(_config_for(folder, config), workspace=folder.parents[1]) as session:
         api = session.items
         api.verify_owner()
         if api.owner != state["owner_id"]:
@@ -270,14 +286,19 @@ def resolve_native(folder: Path, config: DatabaseConfig | None = None) -> None:
     if state["phase"] != "native_patch_pending":
         raise ValueError("only pending native PATCH can be resolved")
     doc = approved(folder, state)
-    with open_session(_config_for(folder, config)) as session:
+    with open_session(_config_for(folder, config), workspace=folder.parents[1]) as session:
         api = session.items
         api.verify_owner()
         if api.owner != state["owner_id"]:
             raise ValueError("owner mismatch")
         api.get(state["item_id"])
         session.store.save(state["item_id"], state["source_key"], state["approved_hash"], doc)
-        state.update(phase="synced", synced_at=now(), native_reconciled_manually=True)
+        state.update(
+            phase="synced",
+            synced_at=now(),
+            native_reconciled_manually=True,
+            target=session.config.backend,
+        )
         write(folder / "state.json", state)
         print("Marked synced after explicit human reconciliation.")
 
@@ -315,6 +336,7 @@ def sync_one(
     apply: bool = False,
     resume_native: bool = False,
     patch_existing: bool = False,
+    target: str | None = None,
 ) -> None:
     """Move one approved item through upload -> profile -> native patch -> synced."""
     state = read(folder / "state.json")
@@ -369,6 +391,8 @@ def sync_one(
         state["phase"] = "native_patch_pending"
         write(folder / "state.json", state)
         api.patch(item_id, doc["native_payload"])
+    if target is not None:
+        state["target"] = target
     state.update(phase="synced", synced_at=now())
     write(folder / "state.json", state)
     print(folder.name[:12], "synced", item_id)
@@ -387,17 +411,18 @@ def sync(
     if (resume_native or patch_existing) and len(ids) != 1:
         raise ValueError("unsafe recovery/overwrite requires one explicitly selected item")
 
-    def run_one(folder: Path, api, store) -> None:
+    def run_one(folder: Path, api, store, target: str | None = None) -> None:
         if not ids and not read(folder / "state.json")["approved_hash"]:
             print(folder.name[:12], "not approved; skipped")
             return
-        sync_one(folder, api, store, apply, resume_native, patch_existing)
+        sync_one(folder, api, store, apply, resume_native, patch_existing, target)
 
     if not apply:
         return each(w, ids, lambda folder: run_one(folder, None, None))
     config = config or DatabaseConfig.for_workspace(w)
-    with open_session(config, trust_api=trust_api) as session:
-        return each(w, ids, lambda folder: run_one(folder, session.items, session.store))
+    with open_session(config, trust_api=trust_api, workspace=w) as session:
+        target = session.config.backend
+        return each(w, ids, lambda folder: run_one(folder, session.items, session.store, target))
 
 
 def rebuild(w: Path, config: DatabaseConfig | None = None) -> int:
@@ -410,7 +435,7 @@ def rebuild(w: Path, config: DatabaseConfig | None = None) -> int:
     mode the native item must still exist and is never modified. Revision
     history is not reconstructed: every rebuilt profile is revision 1.
     """
-    with open_session(config or DatabaseConfig.for_workspace(w)) as session:
+    with open_session(config or DatabaseConfig.for_workspace(w), workspace=w) as session:
         api, store = session.items, session.store
 
         def one(folder: Path) -> None:
@@ -426,6 +451,8 @@ def rebuild(w: Path, config: DatabaseConfig | None = None) -> int:
             store.save(state["item_id"], state["source_key"], state["approved_hash"], doc)
             if session.config.backend == STANDALONE:
                 api.patch(state["item_id"], doc["native_payload"])
+            state["target"] = session.config.backend
+            write(folder / "state.json", state)
             print(folder.name[:12], "rebuilt", state["item_id"])
 
         return each(w, (), one)
@@ -440,6 +467,94 @@ def status(w: Path) -> None:
             state["label"],
             state["item_id"] or "",
         )
+
+
+def _is_attached(api, item_id) -> bool:
+    """Whether ``item_id`` already exists upstream and belongs to the owner."""
+    import httpx
+
+    try:
+        api.get(item_id)
+    except ValueError:  # owner/id mismatch: not this owner's item
+        return False
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 404:
+            return False
+        raise
+    return True
+
+
+def migrate(
+    w: Path,
+    ids,
+    apply: bool = False,
+    config: DatabaseConfig | None = None,
+) -> int:
+    """Move a standalone workspace's items into the attached Wardrowbe wardrobe.
+
+    Standalone item ids mean nothing upstream, so each item is uploaded again
+    under the same idempotency key (``upload_keys``) while keeping its approved
+    profile, revisions and staged photos. Preview by default; ``--apply``
+    re-homes one item at a time and persists progress after every step, so an
+    interrupted run resumes with ``sync``/``migrate`` without duplicating items.
+
+    Skips items that are already attached: either recorded as synced into this
+    backend, or whose recorded id exists upstream and belongs to the owner.
+    The workspace state is copied to ``state.before-migrate.json`` before the
+    first change; the approved snapshot itself is never touched, and nothing is
+    deleted from the standalone database.
+    """
+    config = config or DatabaseConfig.for_workspace(w)
+    if config.backend == STANDALONE:
+        raise ValueError(
+            "migrate moves items to the attached wardrobe; run it with "
+            "DB_BACKEND=postgres (or --db-backend postgres)"
+        )
+    with open_session(config, workspace=w) as session:
+        api, store = session.items, session.store
+
+        def one(folder: Path) -> None:
+            state = read(folder / "state.json")
+            if not state["approved_hash"]:
+                print(folder.name[:12], "not approved; skipped")
+                return
+            if state.get("target") == config.backend:
+                print(folder.name[:12], "already migrated; skipped")
+                return
+            if state["phase"] == "native_patch_pending":
+                raise RuntimeError("previous PATCH outcome uncertain; resolve it first")
+            doc = approved(folder, state)
+            if state["item_id"]:
+                if _is_attached(api, state["item_id"]):
+                    state["target"] = config.backend
+                    write(folder / "state.json", state)
+                    print(folder.name[:12], "already present upstream; marked migrated")
+                    return
+                if not apply:
+                    print(
+                        folder.name[:12],
+                        "PLAN re-home: replace standalone id",
+                        state["item_id"][:8],
+                        "by uploading",
+                        doc["profile"]["analysis"]["name"],
+                    )
+                    return
+                backup = folder / "state.before-migrate.json"
+                if not backup.exists():
+                    write(backup, state)
+                state.update(item_id=None, owner_id=None, linked_existing=False, phase="approved")
+                state.pop("attachments", None)
+                write(folder / "state.json", state)
+            elif not apply:
+                print(
+                    folder.name[:12],
+                    "PLAN upload (never synced)",
+                    doc["profile"]["analysis"]["name"],
+                )
+                return
+            sync_one(folder, api, store, True, False, False, config.backend)
+
+        return each(w, ids, one)
 
 
 def export(w: Path, out: Path) -> None:

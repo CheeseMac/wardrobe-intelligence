@@ -41,12 +41,23 @@ class LocalItems:
         self.owner: str | None = None
 
     @classmethod
-    def connect(cls, db: Connection) -> LocalItems:
-        """Verify the stand-ins, resolve the single local owner, and return the registry."""
+    def connect(cls, db: Connection, preferred_owner: str | None = None) -> LocalItems:
+        """Verify the stand-ins and resolve the single local owner.
+
+        ``preferred_owner`` is the owner recorded by the workspace. A database
+        that already holds a different owner belongs to something else and is
+        refused instead of silently adopted.
+        """
         items = cls(db)
         items.verify_stand_in()
-        items.owner = str(items.ensure_owner())
+        items.owner = str(items.ensure_owner(preferred_owner))
         return items
+
+    @staticmethod
+    def existing_owner(db: Connection) -> str | None:
+        """The owner already present in this database, without creating one."""
+        row = db.execute("SELECT id FROM public.users ORDER BY created_at, id LIMIT 1").fetchone()
+        return str(row[0]) if row else None
 
     def verify_stand_in(self) -> None:
         # obj_description(...) is NULL when the table is missing or unmarked.
@@ -59,14 +70,20 @@ class LocalItems:
                 "mode; refusing to use it as a stand-in"
             )
 
-    def ensure_owner(self) -> uuid.UUID:
-        """The one local user, created on first use."""
+    def ensure_owner(self, preferred_owner: str | None = None) -> uuid.UUID:
+        """The one local user: existing row, ``preferred_owner`` on an empty database, or new."""
         row = self.db.execute(
             "SELECT id FROM public.users ORDER BY created_at, id LIMIT 1"
         ).fetchone()
         if row:
+            if preferred_owner is not None and str(row[0]) != str(preferred_owner):
+                raise RuntimeError(
+                    f"this database already belongs to owner {row[0]}, but the workspace "
+                    f"expects {preferred_owner}; reset the database (`db reset`) and rebuild "
+                    "from this workspace to adopt its identity"
+                )
             return row[0]
-        candidate = uuid.uuid4()
+        candidate = uuid.UUID(str(preferred_owner)) if preferred_owner else uuid.uuid4()
         with self.db.transaction():
             inserted = self.db.execute(
                 """INSERT INTO public.users (id, email, display_name)
@@ -75,9 +92,15 @@ class LocalItems:
             ).fetchone()
         if inserted:
             return inserted[0]
-        return self.db.execute(
-            "SELECT id FROM public.users WHERE email=%s", (OWNER_EMAIL,)
-        ).fetchone()[0]
+        by_email = "SELECT id FROM public.users WHERE email=%s"
+        row = self.db.execute(by_email, (OWNER_EMAIL,)).fetchone()
+        if preferred_owner is not None and str(row[0]) != str(preferred_owner):
+            raise RuntimeError(
+                f"this database already belongs to owner {row[0]}, but the workspace "
+                f"expects {preferred_owner}; reset the database (`db reset`) and rebuild "
+                "from this workspace to adopt its identity"
+            )
+        return row[0]
 
     @staticmethod
     def item_id_for(owner: str, source_key: str) -> str:

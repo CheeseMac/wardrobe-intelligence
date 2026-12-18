@@ -2,7 +2,48 @@
 
 只记录**实际运行过**的验证：日期、环境、命令、结果，以及没有验证的部分。文档里凡是写“已验证”，都应能在这里找到对应条目。
 
-## 2026-12-18 · 整理为开源项目 + 嵌入式数据库（PGlite）
+## 2026-12-18 · 评审问题修复（v0.3.0）
+
+外部评审针对 `d30f56b` 提出若干问题。逐条先复现、后修复，修复均带回归测试。
+
+### 复现（修复前的 v0.2.0 代码）
+
+| 评审结论 | 复现方式与结果 |
+|---|---|
+| 重置数据库后身份漂移，已入库衣物无法修订 | 真实命令行：录入→同步→`db reset --yes`→`db rebuild` 后，`state.json` 的 owner 仍是旧值而数据库 owner 已变；评审判断属实 |
+| 品类为牛仔裤却处于上衣位可通过校验 | `Profile.model_validate` 接受；评审判断属实 |
+| 未知品类 + 中层仍算出 10–22°C 温区 | `derive()` 返回 `10–22 heuristic`；评审判断属实 |
+| `db reset` 仅凭 `PG_VERSION`/`base/` 判断目标 | 代码确认；普通 PostgreSQL 数据目录同样满足，评审判断属实 |
+| `migrate`（单机→接入）缺失 | 确认只有文档说明，没有命令 |
+| README 示例 SQL 查询 `catalog.tags`、安装命令缺 `uv run`、CHANGELOG 仍有“开源项目”措辞 | 逐处确认属实 |
+
+### 修复
+
+| 问题 | 修复 | 回归测试 |
+|---|---|---|
+| 身份漂移 | `storage/identity.py`：owner 与 workspace id 写入 `<workspace>/workspace.json`，数据库旁写归属绑定；重建沿用原身份；只读命令不再创建 owner | `test_identity_survives_reset_and_rebuild`、`tests/test_identity.py`（7 个） |
+| `db reset` 依据太弱 | 必须同时满足：工作区已初始化、绑定文件的 workspace id 一致、目录确为 PGlite 数据目录；删除前列出不可恢复项 | `test_db_reset_needs_confirmation_and_a_binding`、`test_reset_refuses_a_directory_without_a_binding` |
+| 单机→接入迁移缺失 | 新命令 `migrate`：预览/`--apply`、按原 `upload_keys` 幂等上传、迁移前备份状态、跳过已存在、中断可续 | `tests/test_workflow.py` 中 4 个 `migrate` 测试（fake 登记/存储） |
+| 跨字段矛盾 | `CATEGORY_SLOTS` 校验品类↔穿搭位；未知品类强制 `slot=unknown`，同时 `derive()` 独立拒绝为未知品类推算温区，`rank()` 排除未知品类与未知位置 | `test_category_and_slot_must_agree`、`test_unknown_category_cannot_claim_a_slot`、`test_unidentified_garments_never_enter_an_outfit`、`test_rules_refuse_a_range_for_an_unknown_category_even_if_the_model_would` |
+| 证据引用未上传的照片 | `build_doc` 逐条检查 `photo_role` 必须是已 stage 的角色 | `test_approve_rejects_evidence_from_a_photo_that_was_not_staged` |
+| 宿主锁的并发窗口 | 锁内容先写临时文件再原子硬链接（无硬链接的文件系统回退到独占创建）；释放时只删自己的锁 | 原有锁测试 + `test_stale_lock_from_a_dead_process_is_replaced` |
+
+### 环境与结果
+
+| 项 | 结果 |
+|---|---|
+| Python 3.12.10，`WI_REQUIRE_PGLITE=1 pytest` | **137 passed**，82.7 秒（修复前 116） |
+| Python 3.13.2，同一命令 | **137 passed**，80.9 秒 |
+| `ruff check` / `ruff format --check` | 全绿 |
+| 测试分布 | 新增：身份 7、迁移 4、跨字段 6、证据 1、重置归属 2、e2e 身份回归 1 |
+
+### 尚未验证
+
+- `migrate` 与真实 Wardrowbe 实例的联调（上传、`upload_keys` 幂等、跳过判断）——只有 fake 级测试。
+- 评审建议的 `playfulness` 审美维度、补拍照片的增量分析流程：未实现，列在后续计划。
+- 手机采集与 Web 审核界面：未开始。
+
+## 2026-12-18 · 整理为公开项目 + 嵌入式数据库（PGlite）
 
 ### 环境
 

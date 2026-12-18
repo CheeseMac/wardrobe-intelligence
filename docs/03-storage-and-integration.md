@@ -11,7 +11,8 @@
 | 档案存储 | `storage/profile_store.py` | `ProfileStore`：归属校验、幂等写入、CAS 修订、检索 |
 | 物品登记 | `storage/standalone.py` / `wardrowbe.py` | 单机替身 `LocalItems` / 原生 `WardrowbeClient`，调用面相同 |
 | 连接入口 | `storage/__init__.py` | `connect(config)`：按后端启动/附着宿主或直连 PostgreSQL，产出 autocommit 连接 |
-| 组装根 | `session.py` | `open_session(config)`：一次打开“连接 + 物品登记 + 档案存储” |
+| 工作区身份 | `storage/identity.py` | 单机 owner 与 workspace id、数据库归属绑定；删除前的归属校验 |
+| 组装根 | `session.py` | `open_session(config, workspace=…)`：一次打开“连接 + 物品登记 + 档案存储” |
 
 **连接约定（两种模式一致）。** 连接一律 autocommit；写操作放在显式的短事务里（`with db.transaction()`），事务结束连接即回到空闲状态。原因是 PGlite 同一时刻只允许一个事务：一个连接挂着事务，其他连接就只能等待。
 
@@ -40,15 +41,45 @@ PGLITE_PORT=54329 wardrobe-intel sync --apply       # 附着到常驻的宿主�
 
 没有设置 `PGLITE_PORT` 时，命令会尝试自己启动一个宿主，因数据目录被占用而拒绝，并提示该怎么做。这是刻意的保护：同一数据目录同一时间只能被一个进程打开（数据目录里的 `.host.lock` 记录持有进程与端口）。
 
-### 重建与重置
+### 身份、归属与重建
+工作区里有两样东西决定“数据库属于谁”：
+
+- `<workspace>/workspace.json`：workspace id 与单机 owner。它随工作区保存，**`db reset` 不会删它**，所以重建后 owner 和 item id 不变，已入库衣物仍可修订。
+- `<data-dir>.wardrobe-intelligence.json`：数据目录旁边的归属绑定，记录它属于哪个 workspace。
+
+```
+衣物录入（sync）→ 写 workspace.json + 绑定文件
+db reset        → 校验绑定与工作区一致，删除数据目录与绑定；身份保留
+db rebuild      → 用保留的 owner 重建物品行与档案（修订历史不重建）
+```
+
 工作区里的 `approved.json` 是事实来源，数据库可以随时重建：
 
 ```bash
-wardrobe-intel db status            # 若有“linked item(s) have no profile”，说明库落后于工作区
+wardrobe-intel db status            # 有“linked item(s) have no profile”说明库落后于工作区
 wardrobe-intel db rebuild           # 按工作区重建：单机模式重建替身行并重放投影；接入模式只重存扩展档案
-wardrobe-intel db reset --yes       # 删除本工作区的嵌入式数据库；工作区文件不动
+wardrobe-intel db reset --yes       # 删除本工作区的嵌入式数据库；工作区文件与身份不动
 ```
-`reset` 只在显式 `--yes` 时执行，且只删除能确认为 PGlite 数据目录（含 `PG_VERSION` 与 `base/`）的路径。重建出来的档案都是修订 1，修订历史不会回来。
+
+`reset` 只在显式 `--yes` 时执行，并且要同时满足：工作区已初始化（有 `workspace.json`）、数据目录旁有匹配的绑定文件、目录确实是 PGlite 数据目录（`PG_VERSION` 与 `base/`）。任何一条不满足都拒绝删除。删除后会明示**无法恢复**的内容：修订历史、原生物品状态（归档/待洗/收藏）、通过 SQL 或 `db query --write` 直改的数据。重建出来的档案都是修订 1。
+
+### 从单机迁移到接入模式（`migrate`）
+单机的 item id 在上游没有意义，所以迁移按“重新上传 + 保留批准档案”的方式做：
+
+```bash
+# 预览：哪些物品会重新上传、哪些已经在上游、哪些还没批准
+DB_BACKEND=postgres wardrobe-intel migrate
+# 执行（可指定前缀；中断后重跑会继续）
+DB_BACKEND=postgres wardrobe-intel migrate --apply
+```
+
+- 每个物品用原来的幂等键（原始主图 SHA-256）上传，保留 `approved.json`、照片与修订记录；失败按物品报告，不影响其它物品。
+- 迁移前把状态复制为 `state.before-migrate.json`；写入 `target=postgres`，重跑时跳过。
+- 已在上游存在（记录的 id 可读且属于自己）的物品只标记，不重复上传。
+- **不删除**单机数据库与工作区文件；确认无误后可以自行 `db reset`。
+- 这条路径目前只有 fake 级测试（`tests/test_workflow.py`），**尚未与真实 Wardrowbe 实例联调**。
+
+> 与 `db migrate` 的区别：`db migrate` 应用数据库 schema 迁移；`migrate` 搬物品数据。
 
 ### 备份与迁移到真实数据库
 - **备份**：停掉常驻宿主后复制整个 `pglite-data/` 目录即可（标准 PostgreSQL 数据目录）。连同 `workspace/` 一起备份。
@@ -138,6 +169,9 @@ Native type、style、color、formality 的规范词表随版本可能变化。`
 | `PGlite data directory is already in use by process N` | 已有 `db serve` 或另一条命令占着数据目录：等待它结束，或按提示设置 `PGLITE_PORT` 附着 |
 | `listen EADDRINUSE` | 指定的 `PGLITE_PORT` 被占用：换端口或不指定 |
 | `db status` 提示 `linked item(s) have no profile` | 数据库落后于工作区（例如重置过）：`db rebuild` |
+| `this workspace was never initialised` | 工作区没有 `workspace.json`：先 `db status` 绑定已有数据库，或直接开始 `sync` |
+| `bound to another workspace` | 数据目录属于别的工作区：换 `PGLITE_DATA_DIR`，或在它自己的工作区里操作 |
+| `database already belongs to owner …` | 工作区身份与数据库 owner 不一致：`db reset` 后 `db rebuild` 采用工作区身份 |
 | `N extension migration(s) pending`（接入模式） | 管理员执行 `wardrobe-intel --db-backend postgres db migrate --url ...` |
 | `this database is not a Wardrowbe database` | 连错了库，或该用单机模式（`DB_BACKEND=pglite`） |
 | JWT 401/403 | 更新本人合法 token，校验 owner；不重试到账号被限 |

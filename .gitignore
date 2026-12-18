@@ -25,9 +25,13 @@ node_modules/
 #   workspace/  = staged photos, drafts, approved snapshots, raw model output
 #   */pglite-data/ = the embedded PostgreSQL database of a workspace
 workspace/
+workspaces/
+*-workspace/
 demo-workspace/
 pglite-data/
 inbox/
+review*.csv
+
 *.db
 *.sqlite
 

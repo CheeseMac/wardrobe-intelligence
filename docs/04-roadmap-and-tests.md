@@ -6,9 +6,10 @@
 目标：真实单件及一批衣物安全入库，支持后续修订。
 
 已完成（2026-12-18）：
+- 评审 P0/P1 修复：身份持久化（重置/重建后可继续修订）、`db reset` 归属绑定、单机→接入迁移命令、品类↔穿搭位交叉校验与未知品类退出搭配、证据必须引用已上传照片；均有回归测试。
 - 存储层在真实的 PostgreSQL（PGlite，WASM 构建）上跑通：迁移、外键级联、JSONB GIN 索引、`FOR UPDATE`、幂等写入、CAS 修订、`catalog` 检索、`sql/queries.sql` 全部有自动化测试。
 - 单机模式端到端：stage → approve → sync → catalog → reset → rebuild 通过真实命令行验证。
-- 单元测试从 12 个扩展到 116 个；lint 全绿；与原始起步包逐函数做过 AST 等价核对。
+- 单元测试从 12 个扩展到 137 个（含评审修复的回归）；lint 全绿；与原始起步包逐函数做过 AST 等价核对。
 
 未完成（按依赖顺序）：
 - T01 固定 Wardrowbe release/commit，建本地测试实例，记录数据库和 API 契约。
@@ -80,6 +81,10 @@ ranking_key = S * (0.7 + 0.3 * coverage)
 | 档案存储：归属、幂等、CAS 修订、级联删除、owner 隔离 | 真实 PostgreSQL（PGlite 19） | 并发修订（嵌入式数据库是单连接） |
 | `sql/queries.sql`、`db catalog` | 真实 PostgreSQL（PGlite 19） | 真实衣橱数据 |
 | 单机模式端到端（含 reset / rebuild / 附着常驻宿主） | 真实命令行 + 落盘数据库 | — |
+| 身份持久化：重置→重建→继续修订、新物品仍可同步 | 真实命令行 + 落盘数据库 | — |
+| `db reset` 归属绑定（未初始化 / 无绑定 / 他人工作区 / 非 PGlite 目录） | 单元 + 真实命令行 | — |
+| 单机→接入迁移 `migrate`（预览、幂等、跳过已存在、中断继续） | fake 登记/存储 | 真实 Wardrowbe 实例 |
+| 品类↔穿搭位、未知品类无温区、证据引用照片 | 单元测试 | 真实模型输出 |
 | 接入模式迁移与 `wi_importer` 权限 | 代码已就绪，**未验证** | 真实 Wardrowbe PostgreSQL |
 | 原生类型和颜色映射 | 候选词表 | 对真实 release 完整对照词表 |
 | 补充图片 | 代码已交付（httpx mock） | 上游容量限制与 multipart 字段、超时后对账 |

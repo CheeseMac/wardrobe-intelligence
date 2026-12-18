@@ -74,3 +74,20 @@ def test_single_item_outfits_score_neutral_axes(sample_wardrobe):
         premium_look=axis.premium_look.value,
     )
     assert score([Garment("0", profile)], request)["parts"]["aesthetic_target"] == 100
+
+
+def test_unidentified_garments_never_enter_an_outfit(sample_wardrobe):
+    identified = Profile.model_validate(sample_wardrobe[0])
+    mystery = Profile.model_validate(
+        {
+            **sample_wardrobe[0],
+            "analysis": {
+                **sample_wardrobe[0]["analysis"],
+                "category": "unknown",
+                "slot": "unknown",
+            },
+        }
+    )
+    garments = [Garment("mystery", mystery), Garment("0", identified)]
+    ranked = rank(garments, Request(temperature_c=18))
+    assert all("mystery" not in outfit["item_ids"] for outfit in ranked)

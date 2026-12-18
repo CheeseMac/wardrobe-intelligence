@@ -35,6 +35,32 @@ Category = Literal[
 Slot = Literal[
     "top", "midlayer", "outerwear", "bottom", "onepiece", "shoes", "accessory", "unknown"
 ]
+#: Which wearing positions each category may occupy. ``other`` may be anything;
+#: ``unknown`` must stay ``unknown`` (an unidentified garment cannot claim a slot,
+#: otherwise it would be drawn into temperature rules and outfit candidates).
+CATEGORY_SLOTS: dict[str, frozenset[str]] = {
+    "tshirt": frozenset({"top"}),
+    "polo": frozenset({"top"}),
+    "shirt": frozenset({"top"}),
+    "sweater": frozenset({"top", "midlayer"}),
+    "cardigan": frozenset({"top", "midlayer"}),
+    "hoodie": frozenset({"top", "midlayer", "outerwear"}),
+    "vest": frozenset({"top", "midlayer"}),
+    "blazer": frozenset({"outerwear"}),
+    "jacket": frozenset({"outerwear"}),
+    "trench": frozenset({"outerwear"}),
+    "coat": frozenset({"outerwear"}),
+    "down_jacket": frozenset({"outerwear"}),
+    "jeans": frozenset({"bottom"}),
+    "trousers": frozenset({"bottom"}),
+    "shorts": frozenset({"bottom"}),
+    "skirt": frozenset({"bottom"}),
+    "dress": frozenset({"onepiece"}),
+    "suit": frozenset({"onepiece"}),
+    "shoes": frozenset({"shoes"}),
+    "bag": frozenset({"accessory"}),
+    "accessory": frozenset({"accessory"}),
+}
 Thickness = Literal["very_light", "light", "medium", "heavy", "very_heavy", "unknown"]
 Fiber = Literal[
     "cotton",
@@ -163,6 +189,30 @@ class Analysis(StrictModel):
     def unique_tags(self):
         if len({x.tag for x in self.styles}) != len(self.styles):
             raise ValueError("duplicate style tags")
+        return self
+
+    @model_validator(mode="after")
+    def category_fits_slot(self):
+        """Reject category/slot combinations that contradict each other.
+
+        A garment whose category is unknown must not claim a wearing position: a
+        slot would let it into temperature rules and outfit candidates, where an
+        unidentified item is worse than an absent one. A known category may only
+        occupy the positions that make sense for it; ``unknown`` is always
+        allowed as "not established yet".
+        """
+        if self.category == "unknown":
+            if self.slot != "unknown":
+                raise ValueError("unknown category must use slot 'unknown'")
+            return self
+        if self.category == "other" or self.slot == "unknown":
+            return self
+        allowed = CATEGORY_SLOTS[self.category]
+        if self.slot not in allowed:
+            raise ValueError(
+                f"category '{self.category}' cannot occupy slot '{self.slot}'; "
+                f"allowed: {', '.join(sorted(allowed))}"
+            )
         return self
 
 

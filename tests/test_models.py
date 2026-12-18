@@ -94,3 +94,39 @@ def test_analysis_is_the_model_output_contract(sample_profile):
     assert not hasattr(analysis, "review")
     with pytest.raises(ValidationError):
         Analysis.model_validate({**analysis.model_dump(), "review": {}})
+
+
+def test_category_and_slot_must_agree(sample_profile):
+    cases = (
+        ({"category": "jeans", "slot": "top"}, "cannot occupy slot"),
+        ({"category": "dress", "slot": "top"}, "cannot occupy slot"),
+        ({"category": "shoes", "slot": "bottom"}, "cannot occupy slot"),
+        ({"category": "coat", "slot": "midlayer"}, "cannot occupy slot"),
+    )
+    for update, message in cases:
+        document = sample_profile()
+        document["analysis"].update(update)
+        with pytest.raises(ValidationError, match=message):
+            Profile.model_validate(document)
+
+
+def test_unknown_category_cannot_claim_a_slot(sample_profile):
+    document = sample_profile()
+    document["analysis"].update(category="unknown", slot="midlayer")
+    with pytest.raises(ValidationError, match="unknown category"):
+        Profile.model_validate(document)
+    document["analysis"]["slot"] = "unknown"
+    assert Profile.model_validate(document).analysis.slot == "unknown"
+
+
+def test_known_category_may_leave_the_slot_unknown(sample_profile):
+    document = sample_profile()
+    document["analysis"]["slot"] = "unknown"
+    assert Profile.model_validate(document).analysis.slot == "unknown"
+
+
+def test_other_category_accepts_any_slot(sample_profile):
+    for slot in ("top", "midlayer", "outerwear", "bottom", "onepiece", "shoes", "accessory"):
+        document = sample_profile()
+        document["analysis"].update(category="other", slot=slot)
+        Profile.model_validate(document)

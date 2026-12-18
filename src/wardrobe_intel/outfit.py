@@ -150,8 +150,14 @@ def rank(garments, request, per_slot=6, max_candidates=1200, limit=10):
         raise ValueError("duplicate garment IDs")
     slots = {}
     for g in garments:
-        if g.available:
-            slots.setdefault(g.profile.analysis.slot, []).append(g)
+        # Neither an unidentified garment nor an unidentified wearing position
+        # may enter an outfit: it cannot be scored against a target without
+        # inventing facts.
+        if not g.available or g.profile.analysis.category == "unknown":
+            continue
+        if g.profile.analysis.slot == "unknown":
+            continue
+        slots.setdefault(g.profile.analysis.slot, []).append(g)
 
     def single(g):
         z = score([g], request)

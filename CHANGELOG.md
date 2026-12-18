@@ -2,9 +2,32 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [0.3.0] - Unreleased
+
+集中修复一轮评审指出的数据一致性与迁移问题。
+
+### 修复
+
+- **重置数据库后身份漂移（评审 P0-1）。** 重置会重建数据库并生成新的 owner，导致已入库衣物在修订时报 `owner mismatch`。现在 owner 与 workspace id 持久化在 `<workspace>/workspace.json`，重建时沿用原身份；数据库若已属于另一个 owner 会明确拒绝混用。
+- **`db reset` 的识别依据太弱（评审 P0-4）。** 不再只看 `PG_VERSION`/`base/`：数据目录旁边必须有本项目的归属绑定文件（记录 workspace id），且必须与工作区身份一致才会删除；未初始化的工作区、别人的数据目录一律拒绝，并在删除前列出哪些内容无法通过 `db rebuild` 恢复。
+- **单机 → 接入模式迁移缺失（评审 P0-2）。** 新增 `wardrobe-intel migrate`：预览/`--apply`、按原 `upload_keys` 幂等上传、保留批准快照与照片、迁移前备份 `state.before-migrate.json`、跳过已在上游的物品、中断后可继续。**未与真实 Wardrowbe 实例联调。**
+- **跨字段不一致（评审 P1）。** 品类与穿搭位必须相容（牛仔裤不能是上衣位）；品类未知时穿搭位必须是未知，且不再推算温区、不进入搭配候选；证据中引用的照片角色必须是实际已上传的照片。
+- 宿主进程锁改为“先写内容再原子链接”，避免读到空锁文件而误判为陈旧锁；释放时只删除自己的锁。
+
+### 变更
+
+- 工作区新增资产：`workspace.json`（身份）与 `<data-dir>.wardrobe-intelligence.json`（数据库归属）；二者随工作区一起备份。
+- 只读命令（`db status`/`catalog`/`query`）不再在空库里创建 owner，身份只在 `sync`/`db rebuild` 时按工作区创建。
+- 状态文件新增 `target` 字段（`pglite`/`postgres`），用于区分物品同步到了哪个后端；旧状态文件缺少该字段时按需补写。
+- `db rebuild` 之后同样会补写 `target`。
+
+### 破坏性变更
+
+- 品类未知但穿搭位已知的旧草稿/档案现在无法通过校验：把 `slot` 改成 `unknown`（或把品类改对）后重新批准。这是有意为之——未知品类不应参与温区与搭配。
+
 ## [0.2.0] - Unreleased
 
-把起步包整理成可以长期开发的开源项目，并用嵌入式数据库替换“需要先启动 PostgreSQL 服务”这一前提。
+把起步包整理成可以长期开发的项目，并用嵌入式数据库替换“需要先启动 PostgreSQL 服务”这一前提。
 
 ### 新增
 

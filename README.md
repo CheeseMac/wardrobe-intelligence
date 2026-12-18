@@ -40,6 +40,9 @@
 | 嵌入式数据库（PGlite）：建库、迁移、档案存储、修订历史、检索 | ✅ 在真实 PostgreSQL（WASM）上跑通 |
 | Wardrowbe 接入（上传、PATCH、附图） | ✅ 接口有 mock 测试；**未与真实实例联调** |
 | 真实 PostgreSQL 服务上的迁移与权限 | ⚠️ 代码与 SQL 已就绪，未在服务端实例验证 |
+| 品类/穿搭位交叉校验、未知品类排除出搭配 | ✅ 有测试 |
+| 重置/重建后的身份与修订、数据库归属绑定 | ✅ 有测试（评审复现场景已回归） |
+| 单机衣橱迁移到接入模式（`migrate`） | 🧪 有 fake 级测试；**未与真实 Wardrowbe 联调** |
 | 手机采集界面、Web 审核页面 | ⛔ 未开始（见路线图） |
 | 自动穿搭排序 | 🧪 独立原型，有合成数据测试 |
 
@@ -56,15 +59,16 @@
 git clone https://github.com/CheeseMac/wardrobe-intelligence.git
 cd wardrobe-intelligence
 
-# 方式一：uv（推荐）
+# 方式一：uv（推荐，下文所有 wardrobe-intel / pytest 命令加 `uv run` 前缀）
 uv sync --extra dev
 
 # 方式二：标准工具链
 python -m venv .venv
-python -m pip install -e ".[dev]"        # Windows PowerShell: .venv\Scripts\Activate.ps1
+source .venv/bin/activate                # Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
 
 # 安装嵌入式数据库宿主的依赖（锁定版本，执行 npm ci）
-wardrobe-intel db install
+uv run wardrobe-intel db install         # 标准工具链（已激活虚拟环境）时去掉 `uv run`
 ```
 
 不需要 Wardrowbe、不需要 PostgreSQL 服务、不需要 API Key 就能跑通整条流程。
@@ -72,9 +76,9 @@ wardrobe-intel db install
 ### 5 分钟体验
 
 ```bash
-pytest                                              # 116 个测试，含真实 PostgreSQL（PGlite）上的集成测试
-python examples/demo.py --workspace demo-a          # 离线：合成档案 + 穿搭排序
-python examples/demo_pglite.py --workspace demo-b   # 完整入库：审核 → 同步进嵌入式数据库 → 检索
+uv run pytest                                       # 137 个测试，含真实 PostgreSQL（PGlite）上的集成测试
+uv run python examples/demo.py --workspace demo-a          # 离线：合成档案 + 穿搭排序
+uv run python examples/demo_pglite.py --workspace demo-b   # 完整入库：审核 → 同步进嵌入式数据库 → 检索
 ```
 
 `demo_pglite.py` 会把 6 件合成单品的数据库留在 `demo-b/pglite-data/`，可以接着玩：
@@ -82,7 +86,7 @@ python examples/demo_pglite.py --workspace demo-b   # 完整入库：审核 → 
 ```bash
 wardrobe-intel --workspace demo-b db status
 wardrobe-intel --workspace demo-b db catalog --style old_money --temp 18
-wardrobe-intel --workspace demo-b db query "select name, type, tags from wardrobe_intel.catalog"
+wardrobe-intel --workspace demo-b db query "select name, type from wardrobe_intel.catalog"
 wardrobe-intel --workspace demo-b db serve         # 让数据库常驻，用 DBeaver / DataGrip 连上去看
 ```
 
@@ -163,7 +167,8 @@ wardrobe-intel db query "select name, document #> '{derived,review_flags}' from 
 | `db query "<SQL>"` | 只读执行任意 SQL（`--write` 才提交） |
 | `db catalog …` | 按风格 / 审美轴 / 温度检索 |
 | `db rebuild` | 用工作区里已批准的档案重建数据库内容 |
-| `db reset --yes` | 删除本工作区的嵌入式数据库（不动工作区文件） |
+| `db reset --yes` | 删除本工作区的嵌入式数据库（需与工作区的归属绑定一致；不动工作区文件与身份） |
+| `migrate [前缀…] [--apply]` | 把单机衣橱迁移到接入模式：按原照片与批准快照重新上传，保留修订 |
 
 全局参数：`--workspace <目录>`（默认 `./workspace`）、`--db-backend {pglite,postgres}`。
 

@@ -88,7 +88,7 @@ class FakeSession:
 
 def use_session(monkeypatch, session):
     @contextmanager
-    def open_session(config, trust_api=False):
+    def open_session(config, trust_api=False, workspace=None):
         yield session
 
     monkeypatch.setattr(workflow, "open_session", open_session)
@@ -122,7 +122,7 @@ def test_approve_freezes_a_snapshot(staged, sample_profile, capsys):
 
 def test_unknown_category_needs_explicit_consent(staged, sample_profile):
     document = sample_profile()
-    document["analysis"]["category"] = "unknown"
+    document["analysis"].update(category="unknown", slot="unknown")
     folder, _ = staged(document)
     with pytest.raises(ValueError, match="unknown category"):
         approve_one(folder)
@@ -308,3 +308,118 @@ def test_each_reports_failures_per_item(tmp_path, capsys):
     )
     assert workflow.each(tmp_path, [], boom) == 1
     assert "ERROR: nope" in capsys.readouterr().err
+
+
+def test_approve_rejects_evidence_from_a_photo_that_was_not_staged(staged, sample_profile):
+    """The model may not cite evidence it could not have seen (no label photo was staged)."""
+    document = sample_profile()
+    document["analysis"]["aesthetics"]["maturity"]["evidence"]["photo_role"] = "label"
+    folder, _ = staged(document)
+    with pytest.raises(ValueError, match="not staged"):
+        approve_one(folder)
+
+
+class MigratingApi:
+    """Attached registry double: only the ids it was told about exist upstream."""
+
+    def __init__(self, existing=()):
+        self.owner = str(uuid4())
+        self.existing = {str(item) for item in existing}
+        self.created = []
+        self.patched = []
+
+    def verify_owner(self):
+        pass
+
+    def preflight(self, trust_api=False):
+        pass
+
+    def get(self, item_id):
+        if str(item_id) not in self.existing:
+            raise ValueError("item owner/id mismatch")
+        return {"id": str(item_id), "user_id": self.owner, "status": "ready"}
+
+    def create(self, main, key):
+        new = str(uuid4())
+        self.existing.add(new)
+        self.created.append((key, new))
+        return new
+
+    def patch(self, item_id, payload):
+        self.patched.append((str(item_id), payload))
+        return self.get(item_id)
+
+
+class MigratingSession:
+    def __init__(self, api):
+        self.config = workflow.DatabaseConfig(backend="postgres")
+        self.items = api
+        self.store = FakeStore()
+
+
+def standalone_synced(staged):
+    """An item as a standalone sync leaves it: its own item id, phase synced."""
+    folder, _ = staged()
+    approve_one(folder)
+    state = read(folder / "state.json")
+    state.update(item_id=str(uuid4()), owner_id=str(uuid4()), phase="synced", target="pglite")
+    write(folder / "state.json", state)
+    return folder, state
+
+
+def test_migrate_previews_then_rehomes_a_standalone_item(staged, monkeypatch, capsys):
+    folder, before = standalone_synced(staged)
+    api = MigratingApi()
+    session = MigratingSession(api)
+    use_session(monkeypatch, session)
+
+    attached = workflow.DatabaseConfig(backend="postgres")
+    assert workflow.migrate(folder.parents[1], [], apply=False, config=attached) == 0
+    out = capsys.readouterr().out
+    assert "PLAN re-home" in out and api.created == []
+    assert read(folder / "state.json")["item_id"] == before["item_id"]
+
+    assert workflow.migrate(folder.parents[1], [], apply=True, config=attached) == 0
+    after = read(folder / "state.json")
+    assert after["item_id"] in api.existing and after["item_id"] != before["item_id"]
+    assert after["owner_id"] == api.owner and after["target"] == "postgres"
+    assert after["phase"] == "synced"
+    assert read(folder / "state.before-migrate.json")["item_id"] == before["item_id"]
+    assert (folder / "approved.json").exists()  # the approved snapshot is untouched
+    assert session.store.saved == {after["item_id"]: after["approved_hash"]}
+    assert len(api.created) == 1 and api.patched
+
+    assert workflow.migrate(folder.parents[1], [], apply=True, config=attached) == 0
+    assert "already migrated" in capsys.readouterr().out and len(api.created) == 1
+
+
+def test_migrate_skips_items_that_already_exist_upstream(staged, monkeypatch, capsys):
+    folder, _ = staged()
+    approve_one(folder)
+    upstream = str(uuid4())
+    state = read(folder / "state.json")
+    state.update(item_id=upstream, owner_id=str(uuid4()), phase="synced")
+    write(folder / "state.json", state)
+    api = MigratingApi(existing=[upstream])
+    use_session(monkeypatch, MigratingSession(api))
+
+    attached = workflow.DatabaseConfig(backend="postgres")
+    assert workflow.migrate(folder.parents[1], [], apply=True, config=attached) == 0
+    assert "already present upstream" in capsys.readouterr().out
+    assert api.created == []
+    assert read(folder / "state.json")["target"] == "postgres"
+
+
+def test_migrate_requires_the_attached_backend(staged):
+    folder, _ = staged()
+    approve_one(folder)
+    with pytest.raises(ValueError, match="DB_BACKEND=postgres"):
+        workflow.migrate(folder.parents[1], [], apply=False)
+
+
+def test_migrate_skips_unapproved_items(staged, monkeypatch, capsys):
+    folder, _ = staged()
+    use_session(monkeypatch, MigratingSession(MigratingApi()))
+    attached = workflow.DatabaseConfig(backend="postgres")
+    assert workflow.migrate(folder.parents[1], [], apply=True, config=attached) == 0
+    assert "not approved" in capsys.readouterr().out

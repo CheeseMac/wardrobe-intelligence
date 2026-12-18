@@ -34,6 +34,8 @@
 ### 迁移记录
 `wardrobe_intel.schema_migrations(version, name, applied_at)`。迁移文件在 `src/wardrobe_intel/storage/sql/`，按版本号顺序、整体一个事务应用；文件名含 `standalone` 的只在单机模式执行。
 
+工作区侧的两个身份文件（见 03）：`workspace.json` 记录 workspace id 与单机 owner；`<data-dir>.wardrobe-intelligence.json` 记录该数据目录属于哪个 workspace。`state.json` 的 `target` 字段记录物品同步到了哪个后端（`pglite`/`postgres`），用于迁移时的跳过判断。
+
 | 版本 | 文件 | 单机 | 接入 |
 |---|---|---|---|
 | 0001 | `0001_standalone_core.sql` | 应用 | 跳过（原生表已存在，禁止触碰） |
@@ -48,7 +50,7 @@
 | name | string | 用户确认的显示名称 |
 | category | enum sweater/jeans/.../unknown | 物品类型；不确定保留 unknown |
 | category_evidence | Evidence | 类别的置信度、证据和来源 |
-| slot | top/midlayer/outerwear/bottom/onepiece/shoes/accessory/unknown | 主要穿着位置；未来支持多角色 |
+| slot | top/midlayer/outerwear/bottom/onepiece/shoes/accessory/unknown | 主要穿着位置，必须与 `category` 相容（见下）；未来支持多角色 |
 | colors | [{name,hex}] | 视觉估计色名和 #RRGGBB，非真实色度 |
 | pattern | string/null | 纯色、条纹、格纹等，可空 |
 | fit | string/null | 版型估计 regular/slim/oversized；无人体不推断合身 |
@@ -68,6 +70,10 @@
 | occasions | string[] | 可见风格推断的适合场合 |
 | observations | string[] | 其他判断、异常与需复核内容 |
 | review.* | Review | 人工确认开关、储位、价格/币种、原生 type override、温区和备注 |
+
+**品类与穿搭位必须相容。** 牛仔裤/西裤/短裤/裙只能是 `bottom`；blazer/jacket/trench/coat/down_jacket 只能是 `outerwear`；连衣裙与套装是 `onepiece`；鞋是 `shoes`；包与配饰是 `accessory`；T 恤/Polo/衬衫是 `top`，毛衣/开衫/卫衣/背心可以是 `top` 或 `midlayer`；`other` 不限。**品类未知时 `slot` 必须是 `unknown`**——这类单品不推算温区、不进入搭配候选。已知品类但暂时不知道位置时 `slot` 可以留 `unknown`，同样不推算温区。
+
+**证据必须指向真实存在的照片。** `photo_role` 只能引用本次实际 stage 过的角色（main/back/detail/label/care）；`approve` 会逐条检查，引用未上传的照片会直接拒绝。
 
 `Evidence={source: visual|label|user|unknown, confidence: 0..1, detail: string, photo_role: main|back|detail|label|care|null}`。
 `Axis={value: 0..100 的整数或 null, evidence: Evidence}`，未知 value 必须 confidence=0。置信度不是统计保证。人工修改轴时将 evidence.source 标成 user，并说明原因。审核人不要仅提高 confidence 来掩盖错误。

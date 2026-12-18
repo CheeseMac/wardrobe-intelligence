@@ -31,6 +31,7 @@ from wardrobe_intel.storage.config import (
     STANDALONE,
     DatabaseConfig,
 )
+from wardrobe_intel.storage.identity import IdentityError, WorkspaceIdentity
 from wardrobe_intel.storage.migrations import Migration, Migrator, load_migrations
 from wardrobe_intel.storage.pglite import (
     HOST_DIR,
@@ -54,6 +55,7 @@ __all__ = [
     "STANDALONE",
     "STAND_IN_MARKER",
     "DatabaseConfig",
+    "IdentityError",
     "LocalItems",
     "Migration",
     "Migrator",
@@ -61,6 +63,7 @@ __all__ = [
     "PgliteHost",
     "PgliteHostError",
     "ProfileStore",
+    "WorkspaceIdentity",
     "check_prerequisites",
     "connect",
     "connect_pglite",

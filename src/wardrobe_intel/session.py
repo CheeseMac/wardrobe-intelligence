@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 
 from psycopg import Connection
 
@@ -33,6 +34,7 @@ from wardrobe_intel.storage import (
     ProfileStore,
     connect,
 )
+from wardrobe_intel.storage import identity as workspace_identity
 from wardrobe_intel.wardrowbe import WardrowbeClient
 
 
@@ -51,11 +53,23 @@ class WardrobeSession:
 
 
 @contextmanager
-def open_session(config: DatabaseConfig, *, trust_api: bool = False) -> Iterator[WardrobeSession]:
-    """Open a read/write session for the configured backend."""
+def open_session(
+    config: DatabaseConfig, *, trust_api: bool = False, workspace: Path | None = None
+) -> Iterator[WardrobeSession]:
+    """Open a read/write session for the configured backend.
+
+    ``workspace`` is required in standalone mode to keep the owner identity
+    durable: the workspace's ``workspace.json`` fixes the owner across database
+    resets and rebuilds, and a database bound to another workspace is refused.
+    """
     if config.backend == STANDALONE:
         with connect(config) as db:
-            items = LocalItems.connect(db)
+            identity = workspace_identity.load(workspace) if workspace is not None else None
+            items = LocalItems.connect(
+                db, preferred_owner=identity.standalone_owner if identity else None
+            )
+            if workspace is not None:
+                workspace_identity.bind(workspace, config.pglite_data_dir, items.owner)
             items.preflight(trust_api)
             store = ProfileStore(db, items.owner)
             store.check()

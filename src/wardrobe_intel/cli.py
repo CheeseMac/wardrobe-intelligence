@@ -25,6 +25,7 @@ from wardrobe_intel.workflow import (
     export,
     info_error,
     link_one,
+    migrate,
     prepare_revision,
     rebuild,
     resolve_attachment,
@@ -109,6 +110,17 @@ def build_parser() -> argparse.ArgumentParser:
     outcome = item.add_mutually_exclusive_group(required=True)
     outcome.add_argument("--uploaded", action="store_true")
     outcome.add_argument("--not-uploaded", action="store_true")
+
+    item = commands.add_parser(
+        "migrate",
+        help="move a standalone workspace into the attached Wardrowbe wardrobe",
+    )
+    item.add_argument("ids", nargs="*", help="staged item key prefixes (default: all)")
+    item.add_argument(
+        "--apply",
+        action="store_true",
+        help="perform the migration (default: print the plan only)",
+    )
 
     database = commands.add_parser("db", help="inspect and maintain the wardrobe database")
     database_commands = database.add_subparsers(dest="db_cmd", required=True)
@@ -198,6 +210,8 @@ def _run_items(args: argparse.Namespace, workspace: Path, config: DatabaseConfig
         if args.cmd == "resolve-attachment":
             resolve_attachment(workspace, args.id, args.role, args.uploaded)
             return 0
+        if args.cmd == "migrate":
+            return migrate(workspace, args.ids, args.apply, config)
     raise AssertionError(f"unhandled command {args.cmd}")
 
 
@@ -233,7 +247,7 @@ def _run_db(args: argparse.Namespace, workspace: Path, config: DatabaseConfig) -
         if command == "rebuild":
             return rebuild(workspace, config)
         if command == "reset":
-            return dbtools.reset(config, assume_yes=args.yes)
+            return dbtools.reset(config, assume_yes=args.yes, workspace=workspace)
     raise AssertionError(f"unhandled db command {command}")
 
 

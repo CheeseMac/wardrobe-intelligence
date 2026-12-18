@@ -32,6 +32,8 @@ P0 不训练大模型、不从照片推断真实羊绒纯度、不认证品牌�
 | 开发数据库 | 嵌入式 PGlite（WASM 版 PostgreSQL）+ 仓库自带的 Node 宿主 | 不需要任何数据库服务；SQL 与 psycopg 代码和生产完全相同。代价：单连接、单进程，不能当生产库 |
 | 物品登记抽象 | 工作流只依赖 `owner / verify_owner / preflight / get / create / patch` | Wardrowbe API 与本地替身可以互换，状态机和归属校验两种模式共用 |
 | 数据权威 | workspace 的已批准快照是事实来源，数据库是可重建的索引 | 换库、重置、迁移都是 `db reset` + `db rebuild`；代价：修订历史无法重建，需要历史就备份数据库 |
+| 单机身份 | 工作区保存 owner 与 workspace id，数据库旁保存归属绑定 | 重置/重建后 owner 与 item id 不变，已入库衣物仍可修订；指错数据目录会被拒绝而不是混用 |
+| 交叉校验 | 品类↔穿搭位必须相容；未知品类不推断温区、不进搭配；证据引用的照片必须已上传 | “未知”真的退出自动化流程，而不是被猜成确定事实 |
 
 不要把图片二进制塞进 PostgreSQL JSONB：原生 Wardrowbe 管理主图文件与缩略图，扩展只保存哈希、语义元数据。可选用原生附图接口保管证据图；否则必须备份私有工作区。
 
@@ -54,6 +56,8 @@ P0 不训练大模型、不从照片推断真实羊绒纯度、不认证品牌�
 **标记的作用是防误用。** 如果 `public.clothing_items` 已存在却不是本项目建的（即真实的 Wardrowbe 数据库），迁移 0001 的守卫会中止整个迁移，`LocalItems` 也会拒绝把它当替身使用。反过来，在接入模式下迁移执行器先确认原生表存在，绝不会去创建。
 
 **事实来源与可重建性。** 每件衣服的 `approved.json` 留在 workspace；数据库只是由它派生的索引。`db reset` 删除嵌入式数据库后，`db rebuild` 按 workspace 重建：单机模式用原先的 item_id 重建替身行并重放原生投影；接入模式只重存扩展档案，不碰原生物品。重建出来的档案都是修订 1——**修订历史不能重建**，需要历史就备份数据库。
+
+**身份与归属。** 单机模式的 owner 不是每次随机生成的：它随工作区保存（`<workspace>/workspace.json`），数据库旁边另有一份归属绑定（`<data-dir>.wardrobe-intelligence.json`，记录 workspace id）。因此 `db reset` 之后 `db rebuild` 会沿用同一 owner 与 item id，已入库衣物仍可修订；把另一个工作区的数据目录指过来会被拒绝，而不是悄悄混用。`db reset` 要求这层绑定与工作区身份一致才允许删除，并会列出哪些内容无法通过 `db rebuild` 恢复（修订历史、原生物品状态、SQL 直改）。只读命令（`db status`/`catalog`/`query`）不会在空库里创建 owner——身份只由写入路径按工作区创建。
 
 **PGlite 的限制（仅单机模式）。** 详见[开发指南](06-development-guide.md#pglite-的工作方式与限制)。要点：单连接（一个连接开着事务，其他连接就等待）；socket 层把所有客户端复用到同一个后端会话；同一数据目录同一时间只能被一个进程打开；不支持语句取消。
 
@@ -140,7 +144,8 @@ camera/inbox (每件目录, main+detail+label+care)
 | `staging.py` | 照片发现与规范化、SHA-256、原子写入、工作区锁 | 不合并疑似重复的实物 |
 | `wardrowbe.py` | Wardrowbe REST 适配器与原生字段投影 | 不直接写上游表 |
 | `outfit.py` | 穿搭候选生成与多维评分原型 | 不写入正式穿搭记录 |
-| `storage/pglite.py` | 宿主进程的启停、就绪探测、数据目录锁、附着到常驻宿主 | 不含 SQL |
+| `storage/pglite.py` | 宿主进程的启停、就绪探测、数据目录锁（内容先写后原子链接）、附着到常驻宿主 | 不含 SQL |
+| `storage/identity.py` | 工作区身份（owner、workspace id）与数据库归属绑定；删除前的归属校验 | 不碰物品数据 |
 | `storage/migrations.py` | 版本化 SQL 迁移；单机/接入模式的取舍；原生表检查 | 不在接入模式隐式执行 |
 | `storage/standalone.py` | `LocalItems`：本地物品登记，与 `WardrowbeClient` 同一调用面 | 不提供上传图片的 API |
 | `storage/profile_store.py` | `ProfileStore`：归属校验、幂等写入、CAS 修订、检索 | 不删除物品、不修改原生行 |

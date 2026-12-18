@@ -356,12 +356,25 @@ class PgliteHost:
         return "\n".join(list(self._log)[-lines:]).strip()
 
     def _acquire_lock(self, data_dir: Path) -> None:
+        """Take the data-directory lock with its content already in place.
+
+        Creating the lock empty and writing the PID afterwards leaves a window in
+        which another process reads an empty file, judges it stale and starts a
+        second host on the same data directory. The content is therefore written
+        to a private temporary file and hard-linked into place, which fails
+        atomically when the lock exists. File systems without hard links fall
+        back to create-then-write.
+        """
         lock = self.lock_path(data_dir)
         data_dir.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps({"pid": os.getpid(), "port": self.config.port})
         for _ in range(3):
+            candidate = lock.with_name(f"{lock.name}.{os.getpid()}.tmp")
+            candidate.write_text(payload, encoding="utf-8")
             try:
-                fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.link(candidate, lock)
             except FileExistsError as exc:
+                candidate.unlink(missing_ok=True)
                 holder = _read_lock(lock)
                 if holder and _pid_alive(holder.get("pid")):
                     port = holder.get("port")
@@ -370,19 +383,45 @@ class PgliteHost:
                         f"PGlite data directory is already in use by process "
                         f"{holder['pid']}{served}. One process at a time may open it; "
                         "stop that process or set PGLITE_PORT to attach to it."
-                    ) from exc  # Left behind by a process that is gone.
+                    ) from exc
+                if not holder:
+                    raise PgliteHostError(
+                        f"{lock} exists but cannot be read; refusing to take it over. "
+                        "Remove it by hand only after confirming no host is running."
+                    ) from exc
+                # Left behind by a process that is gone.
                 lock.unlink(missing_ok=True)
                 continue
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump({"pid": os.getpid(), "port": self.config.port}, handle)
+            except OSError:
+                # No hard links on this file system: fall back to create-then-write.
+                candidate.unlink(missing_ok=True)
+                self._acquire_lock_exclusive(lock)
+                return
+            candidate.unlink(missing_ok=True)
             self._lock = lock
             return
-        raise PgliteHostError(f"could not lock PGlite data directory {data_dir}")
+        raise PgliteHostError(f"could not lock PGLite data directory {data_dir}")
+
+    def _acquire_lock_exclusive(self, lock: Path) -> None:
+        """Fallback lock: exclusive create, then write the payload."""
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError as exc:
+            raise PgliteHostError(
+                f"{lock} already exists; one process at a time may open the data directory"
+            ) from exc
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"pid": os.getpid(), "port": self.config.port}, handle)
+        self._lock = lock
 
     def _release_lock(self) -> None:
-        if self._lock is not None:
+        if self._lock is None:
+            return
+        holder = _read_lock(self._lock)
+        # Never remove a lock that another process has taken over since.
+        if not holder or holder.get("pid") == os.getpid():
             self._lock.unlink(missing_ok=True)
-            self._lock = None
+        self._lock = None
 
     def _pump(self, process: subprocess.Popen[str]) -> None:
         """Forward the host's JSON events to the queue and keep recent output for errors."""
