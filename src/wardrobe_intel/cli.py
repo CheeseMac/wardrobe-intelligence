@@ -14,11 +14,14 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from wardrobe_intel import backup as backup_module
 from wardrobe_intel import dbtools
 from wardrobe_intel.staging import lock, records
 from wardrobe_intel.storage import BACKENDS, DEFAULT_SERVE_PORT, DatabaseConfig
 from wardrobe_intel.workflow import (
+    add_evidence,
     analyze,
+    approve_next,
     approve_one,
     attach,
     each,
@@ -27,6 +30,7 @@ from wardrobe_intel.workflow import (
     link_one,
     migrate,
     prepare_revision,
+    reanalyze,
     rebuild,
     resolve_attachment,
     resolve_native,
@@ -104,12 +108,35 @@ def build_parser() -> argparse.ArgumentParser:
     item.add_argument("roles", nargs="+")
     item.add_argument("--apply", action="store_true")
 
+    item = commands.add_parser("evidence", help="add a back/detail/label/care photo to an item")
+    item.add_argument("id")
+    item.add_argument("role", choices=["back", "detail", "label", "care"])
+    item.add_argument("photo", type=Path)
+
+    item = commands.add_parser("reanalyze", help="draft a new version of a synced item")
+    item.add_argument("id")
+
+    item = commands.add_parser("approve-next", help="approve the next draft as a new revision")
+    item.add_argument("id")
+    item.add_argument("--apply", action="store_true")
+
     item = commands.add_parser("resolve-attachment", help="reconcile an uncertain attachment")
     item.add_argument("id")
     item.add_argument("role")
     outcome = item.add_mutually_exclusive_group(required=True)
     outcome.add_argument("--uploaded", action="store_true")
     outcome.add_argument("--not-uploaded", action="store_true")
+
+    item = commands.add_parser("web", help="serve the local wardrobe web app")
+    item.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
+    item.add_argument("--port", type=int, default=8765)
+
+    item = commands.add_parser("backup", help="write a full backup bundle (zip)")
+    item.add_argument("output", type=Path)
+
+    item = commands.add_parser("restore", help="restore a backup bundle into a new directory")
+    item.add_argument("bundle", type=Path)
+    item.add_argument("--to", dest="target", type=Path, required=True)
 
     item = commands.add_parser(
         "migrate",
@@ -212,6 +239,25 @@ def _run_items(args: argparse.Namespace, workspace: Path, config: DatabaseConfig
             return 0
         if args.cmd == "migrate":
             return migrate(workspace, args.ids, args.apply, config)
+        if args.cmd == "backup":
+            path = backup_module.write_bundle(workspace, args.output, config)
+            print("Backup written to", path)
+            return 0
+        if args.cmd == "restore":
+            summary = backup_module.restore_bundle(args.bundle, args.target)
+            print(
+                f"Restored {summary['items']} items, {summary['profiles']} profiles, "
+                f"{summary['revisions']} revisions into {summary['target']}"
+            )
+            return 0
+        if args.cmd == "evidence":
+            add_evidence(records(workspace, [args.id])[0], args.role, args.photo)
+            return 0
+        if args.cmd == "reanalyze":
+            return reanalyze(workspace, args.id)
+        if args.cmd == "approve-next":
+            approve_next(records(workspace, [args.id])[0], args.apply, config)
+            return 0
     raise AssertionError(f"unhandled command {args.cmd}")
 
 
@@ -255,6 +301,11 @@ def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     args = build_parser().parse_args(argv)
     workspace = args.workspace
+    if args.cmd == "web":
+        from wardrobe_intel.web import run as run_web
+
+        run_web(workspace, host=args.host, port=args.port)
+        return 0
     try:
         config = _config(args, workspace)
         if args.cmd == "db":

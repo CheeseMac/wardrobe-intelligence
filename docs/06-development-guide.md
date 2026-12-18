@@ -39,7 +39,13 @@ python -m wardrobe_intel.cli --help      # 不安装入口点也能跑命令行
 python examples/demo_pglite.py --workspace /tmp/wi-demo   # 入库 demo
 ```
 
-开发时想让数据库常驻（方便用 GUI 工具看数据）：
+开发时想让数据库常驻（方便用 GUI 工具看数据），或直接跑产品界面：
+
+```bash
+uv run wardrobe-intel --workspace <ws> web        # 界面 + 数据库宿主，令牌在启动输出里
+```
+
+Web 相关约定见 [08 Web 应用](08-web-app.md)：一个进程、一个工作区；队列单 worker；审美滑杆只有 5 档（0/25/50/75/100），不要在表单里加连续档位。
 
 ```bash
 wardrobe-intel --workspace <ws> db serve                 # 终端 1：127.0.0.1:54329

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}审核{% endblock %}
+{% block content %}
+<h1>待处理 <span class="muted">{{ items|length }} 件</span></h1>
+{% if not items %}
+  <p class="muted">还没有衣物。<a href="{{ url_for('capture') }}">去采集</a>。</p>
+{% endif %}
+<div class="cards">
+  {% for item in items %}
+    <article class="card item-card">
+      <a href="{{ url_for('review', item_key=item.key) }}">
+        {% if item.state.photos.main %}
+          <img class="thumb" src="{{ url_for('media', item_key=item.key, name='main.jpg') }}" alt="">
+        {% else %}
+          <div class="thumb placeholder">无主图</div>
+        {% endif %}
+        <h2>{{ item.name or item.state.label or item.key[:8] }}</h2>
+      </a>
+      <p class="muted">
+        {{ item.state.phase }}
+        {% if item.has_next %} · 有新版本待批准{% endif %}
+      </p>
+      {% if item.job %}
+        <p class="pill">分析{{ item.job.status }}（第 {{ item.job.attempts }} 次）</p>
+        {% if item.job.error %}<p class="error small">{{ item.job.error }}</p>{% endif %}
+      {% elif not item.has_draft %}
+        <p class="muted small">尚未生成草稿</p>
+      {% endif %}
+      <div class="row">
+        <a class="button" href="{{ url_for('review', item_key=item.key) }}">审核</a>
+        {% if item.state.item_id %}
+          <a class="button ghost" href="{{ url_for('item', item_id=item.state.item_id) }}">详情</a>
+        {% endif %}
+      </div>
+    </article>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}衣橱{% endblock %}
+{% block content %}
+<h1>衣橱 <span class="muted small">{{ total }} 件</span></h1>
+
+<form method="get" class="card form filter">
+  <div class="grid-form">
+    <label>名称包含
+      <input name="q" value="{{ filters.get('q', '') }}">
+    </label>
+    <label>风格
+      <input name="style" value="{{ filters.get('style', '') }}" placeholder="old_money">
+    </label>
+    <label>温度 °C
+      <input name="temp" value="{{ filters.get('temp', '') }}" inputmode="decimal">
+    </label>
+    <label>成熟度 ≥
+      <input name="maturity_min" value="{{ filters.get('maturity_min', '') }}" inputmode="numeric">
+    </label>
+    <label>硬朗度 ≤
+      <input name="hardness_max" value="{{ filters.get('hardness_max', '') }}" inputmode="numeric">
+    </label>
+    <label>贵气度 ≥
+      <input name="premium_min" value="{{ filters.get('premium_min', '') }}" inputmode="numeric">
+    </label>
+    <label class="check"><input type="checkbox" name="all" value="1" {% if filters.get('all') %}checked{% endif %}> 包含已归档/待洗</label>
+  </div>
+  <button type="submit">筛选</button>
+</form>
+
+{% if warning %}<p class="flash error">{{ warning }}</p>{% endif %}
+{% if not rows %}
+  <p class="muted">没有符合条件的衣物。{% if not filters %}先去<a href="{{ url_for('capture') }}">采集</a>，或到<a href="{{ url_for('review_list') }}">审核</a>批准后同步。{% endif %}</p>
+{% endif %}
+
+<div class="cards">
+  {% for row in rows %}
+    <article class="card item-card">
+      <a href="{{ url_for('item', item_id=row.item_id) }}">
+        {% if row.folder %}
+          <img class="thumb" src="{{ url_for('media', item_key=row.folder.name, name='main.jpg') }}" alt="">
+        {% else %}
+          <div class="thumb placeholder">无预览</div>
+        {% endif %}
+        <h2>{{ row.name }}</h2>
+      </a>
+      <p class="muted small">
+        {{ row.type }} · 成熟 {{ row.maturity or "?" }} / 硬朗 {{ row.visual_hardness or "?" }} / 贵气 {{ row.premium_look or "?" }}
+      </p>
+      <p class="muted small">
+        适穿 {{ row.temp_min_c if row.temp_min_c is not none else "?" }}–{{ row.temp_max_c if row.temp_max_c is not none else "?" }} °C
+        {% if row.needs_wash %} · 待洗{% endif %}{% if row.is_archived %} · 已归档{% endif %}
+      </p>
+    </article>
+  {% endfor %}
+</div>
+{% endblock %}

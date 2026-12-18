@@ -28,6 +28,9 @@ class VisionClient:
         if not _local(host) and urlparse(base_url).scheme != "https":
             raise ValueError("remote AI endpoint must use HTTPS (or use a local tunnel)")
         self.model, self.json_mode = model, json_mode
+        #: ``usage`` object of the last response (tokens and, if the provider
+        #: reports one, cost); ``None`` when the provider sends none.
+        self.last_usage: dict | None = None
         self.client = httpx.Client(
             base_url=base_url.rstrip("/") + "/",
             timeout=120,
@@ -72,7 +75,9 @@ class VisionClient:
             payload["response_format"] = {"type": "json_object"}
         response = self.client.post("chat/completions", json=payload)
         response.raise_for_status()
-        raw = response.json()["choices"][0]["message"]["content"]
+        body = response.json()
+        raw = body["choices"][0]["message"]["content"]
+        self.last_usage = body.get("usage")
         if not isinstance(raw, str):
             raise ValueError("AI returned non-text content")
         # No unsafe eval, no arbitrary substring extraction.

@@ -188,5 +188,10 @@ Native type、style、color、formality 的规范词表随版本可能变化。`
 
 备份至少包括：数据库（单机模式是整个 `pglite-data/` 目录；接入模式是含 `wardrobe_intel` schema 的原生 PostgreSQL）、原生上传卷、workspace 及原始图片目录、模型/规则配置和版本锁。备份应加密、访问受限；测试恢复到独立数据库，并检查 native UUID 与扩展 FK 匹配。不要把真实照片和 `.env` 提交到公开 Git。物理删除需处理 workspace 原图及备份留存策略；删除原生衣物会级联删除扩展行和历史，归档更可逆。
 
-## 七、数据库读取
+## 七、本地 Web 服务与备份
+
+- **Web 服务**：`wardrobe-intel web` 在一个进程里持有数据库宿主，页面直接读写同一个工作区；令牌登录、媒体路由白名单、默认只监听回环。详见[08 Web 应用](08-web-app.md)。Web 运行期间，其它命令用 `PGLITE_PORT=<启动输出里的端口>` 附着。
+- **备份**：`wardrobe-intel backup <zip>` 打包身份、照片、草稿、批准快照、物品行、档案与全部修订历史；`restore <zip> --to <新目录>` 恢复到空目录（仅单机模式）。网页“导出”下载同一份包。跨模式（接入→单机）不恢复，改为重新 `migrate`/`sync`。
+
+## 八、数据库读取
 `sql/queries.sql` 给出检索、待复核、收纳和历史的参数化 SQL（psql 风格，`:'owner'` 替换为自己的 owner UUID）；`wardrobe-intel db catalog` 提供同样的检索条件，`db query` 可直接执行只读 SQL。这些查询已在嵌入式数据库上实际执行过（见测试 `test_sql_examples_execute`）。生产读取必须通过认证 owner 条件；未来独立 API 才暴露这些查询。

@@ -39,6 +39,11 @@
 | OpenAI 兼容视觉接口（Ollama、LM Studio、OpenAI、通义、硅基流动……） | ✅ 接口有 mock 测试；**未与真实模型联调** |
 | 嵌入式数据库（PGlite）：建库、迁移、档案存储、修订历史、检索 | ✅ 在真实 PostgreSQL（WASM）上跑通 |
 | Wardrowbe 接入（上传、PATCH、附图） | ✅ 接口有 mock 测试；**未与真实实例联调** |
+| 本地 Web（采集 / 审核 / 衣橱 / 任务 / 导出） | ✅ 有端到端测试（令牌登录、5 档滑杆、媒体防护） |
+| 分析队列（持久化、有限重试、重启恢复） | ✅ 有测试（含 50 件批量） |
+| 补拍证据 + 重新分析生成待审新版本 | ✅ 有测试 |
+| 备份与恢复（身份、照片、档案、物品状态、修订历史） | ✅ 有测试 |
+| 真实视觉模型与真实衣物识别质量 | ⚠️ 接口就绪，**无凭据，未验收** |
 | 真实 PostgreSQL 服务上的迁移与权限 | ⚠️ 代码与 SQL 已就绪，未在服务端实例验证 |
 | 品类/穿搭位交叉校验、未知品类排除出搭配 | ✅ 有测试 |
 | 重置/重建后的身份与修订、数据库归属绑定 | ✅ 有测试（评审复现场景已回归） |
@@ -91,6 +96,14 @@ wardrobe-intel --workspace demo-b db serve         # 让数据库常驻，用 DB
 ```
 
 示例数据全是合成的色块，**不是真实衣物，也不代表任何识别准确率**。
+
+### 启动界面（手机 + 电脑）
+
+```bash
+uv run wardrobe-intel --workspace demo-b web
+```
+
+启动输出里有访问地址和**访问令牌**（也存在工作区的 `web-token`）。默认只监听 `127.0.0.1`；手机访问请放在可信私有网络里，详见 [08 Web 应用](docs/08-web-app.md)。页面包括：拍照/相册批量采集、待审列表、图片与字段并排审核（审美滑杆固定 5 档 + 不确定）、衣橱筛选、详情与修订历史、任务面板和一键导出。
 
 ### 接入真实衣物
 
@@ -169,6 +182,11 @@ wardrobe-intel db query "select name, document #> '{derived,review_flags}' from 
 | `db rebuild` | 用工作区里已批准的档案重建数据库内容 |
 | `db reset --yes` | 删除本工作区的嵌入式数据库（需与工作区的归属绑定一致；不动工作区文件与身份） |
 | `migrate [前缀…] [--apply]` | 把单机衣橱迁移到接入模式：按原照片与批准快照重新上传，保留修订 |
+| `web [--host] [--port]` | 启动本地 Web 应用（令牌登录，默认回环） |
+| `evidence <id> <角色> <照片>` | 给已入库/已 staged 的衣物补拍证据图 |
+| `reanalyze <id>` | 重新分析，只生成待审核的新版本（`profile.next.json`） |
+| `approve-next <id> [--apply]` | 把新版本作为修订批准（保留历史） |
+| `backup <zip>` / `restore <zip> --to <目录>` | 完整备份 / 恢复到空目录 |
 
 全局参数：`--workspace <目录>`（默认 `./workspace`）、`--db-backend {pglite,postgres}`。
 
@@ -211,6 +229,7 @@ wardrobe-intelligence/
 | [05 参考资料](docs/05-references.md) | 上游项目、算法参考、外部规范 |
 | [06 开发指南](docs/06-development-guide.md) | 环境搭建、PGlite 的工作方式与限制、测试策略、如何加字段/迁移 |
 | [07 验证记录](docs/07-verification-log.md) | 每次验证做了什么、结果如何、还没验证什么 |
+| [08 Web 应用](docs/08-web-app.md) | 启动方式、页面、队列、补拍与新版本、备份恢复、安全边界 |
 
 ## 数据与安全
 

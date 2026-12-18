@@ -2,6 +2,38 @@
 
 只记录**实际运行过**的验证：日期、环境、命令、结果，以及没有验证的部分。文档里凡是写“已验证”，都应能在这里找到对应条目。
 
+## 2026-12-18 · v0.4.0 本地产品 MVP
+
+### 内容
+
+按评审要求交付：migrate 三个边界修复、移动端响应式 Web（采集 / 审核 / 衣橱 / 详情 / 任务 / 导出）、持久化分析队列、补拍证据与新版本审批、完整备份恢复、CLI 新命令。详见[08 Web 应用](08-web-app.md)。
+
+### 环境与结果
+
+| 项 | 结果 |
+|---|---|
+| Python 3.12.10，`WI_REQUIRE_PGLITE=1 pytest` | **156 passed**，112.2 秒（v0.3.0 为 137） |
+| `ruff check` / `ruff format --check` | 全绿 |
+| 新增测试 | Web 3（令牌/媒体/5 档滑杆/批准/证据）、备份 2、队列 +2（含 50 任务排空）、迁移边界 3、补拍/新版本 3、跨后端重建 2、50 件批量 1 |
+| 50 件合成批量（采集→批准→入库→检索） | 通过，12.9 秒；`items=50 profiles=50 revisions=50` |
+| 备份恢复往返 | 1 件 2 个修订 → 恢复到新目录后档案、修订数、owner、照片一致；非空目标与 `../` 路径被拒绝 |
+| Web 测试方式 | Flask test client + 真实 PGlite；未使用真实浏览器/手机 |
+
+### migrate 三个边界（评审本轮指出）
+
+| 问题 | 现在的行为 | 测试 |
+|---|---|---|
+| 预览修改状态 | 预览路径不再写任何文件；上游存在且档案齐全时只打印计划 | `test_migrate_preview_never_writes_state` |
+| 上传成功、存库失败被误判已迁移 | 必须同时存在上游物品**和**数据库里的扩展档案（且哈希一致）才视为已迁移；否则续写档案并 PATCH | `test_migrate_resumes_when_upload_succeeded_but_profile_is_missing`、`test_migrate_refuses_a_diverged_profile` |
+| 跨后端重建混用 id/owner | `rebuild` 只重建到物品所属的后端；单机重建还要求 item id 由本工作区推导，否则拒绝 | `test_rebuild_refuses_an_item_from_another_backend`、`test_rebuild_refuses_foreign_item_ids` |
+
+### 尚未验证
+
+- **真实视觉模型**：接口、配置、用量记录就绪；本次没有模型凭据，识别质量未验收。
+- **真实衣物 30–50 件**：未采集；50 件为合成色块，只验证了吞吐与流程，不代表识别质量。
+- **真实浏览器与手机**：Web 仅用 test client 验证；响应式布局、相机上传、私有网络访问未在真机验收。
+- **CI**：本提交推送后由 GitHub Actions 在 ubuntu/windows × Python 3.11/3.12/3.13 上执行；结果以 Actions 页面为准。
+
 ## 2026-12-18 · 评审问题修复（v0.3.0）
 
 外部评审针对 `d30f56b` 提出若干问题。逐条先复现、后修复，修复均带回归测试。

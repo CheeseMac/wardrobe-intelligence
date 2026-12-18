@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}衣橱{% endblock %} · Wardrobe Intelligence</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="{{ url_for('wardrobe') }}">衣橱</a>
+  <nav>
+    <a href="{{ url_for('wardrobe') }}">衣橱</a>
+    <a href="{{ url_for('capture') }}">采集</a>
+    <a href="{{ url_for('review_list') }}">审核{% if jobs.pending or jobs.running %} <span class="pill">{{ jobs.pending + jobs.running }}</span>{% endif %}</a>
+    <a href="{{ url_for('jobs') }}">任务{% if jobs.failed %} <span class="pill warn">{{ jobs.failed }}</span>{% endif %}</a>
+    <a href="{{ url_for('export') }}">导出</a>
+    <form method="post" action="{{ url_for('logout') }}" class="inline"><button class="link">退出</button></form>
+  </nav>
+</header>
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <p class="flash {{ category }}">{{ message }}</p>
+    {% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<footer>
+  <p>本地单用户应用 · 后端 {{ backend }} · 请勿把此端口暴露到公网；手机请通过私有网络访问。</p>
+</footer>
+</body>
+</html>

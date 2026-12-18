@@ -40,3 +40,25 @@ def wardrobe(db):
     Migrator(db).apply(standalone=True)
     items = LocalItems.connect(db)
     return items, ProfileStore(db, items.owner)
+
+
+@pytest.fixture
+def synced_workspace(tmp_path, photo, sample_profile):
+    """A workspace with one approved, synced item and a real embedded database."""
+    from wardrobe_intel.session import open_session
+    from wardrobe_intel.staging import stage_one, write
+    from wardrobe_intel.storage import DatabaseConfig
+    from wardrobe_intel.workflow import approve_one, sync_one
+
+    workspace = tmp_path / "wardrobe"
+    inbox = tmp_path / "inbox" / "0001"
+    inbox.mkdir(parents=True)
+    photo(inbox / "main.jpg")
+    key, _ = stage_one(workspace, "针织衫", {"main": inbox / "main.jpg"})
+    folder = workspace / "items" / key
+    write(folder / "profile.json", sample_profile())
+    approve_one(folder)
+    config = DatabaseConfig.for_workspace(workspace)
+    with open_session(config, workspace=workspace) as session:
+        sync_one(folder, session.items, session.store, True, target=config.backend)
+    return workspace, folder, config

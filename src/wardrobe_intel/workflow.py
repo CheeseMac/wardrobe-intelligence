@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,6 +35,8 @@ from wardrobe_intel.session import open_session
 from wardrobe_intel.staging import (
     digest,
     discover_entry,
+    hash_file,
+    normalize,
     photo_paths,
     read,
     records,
@@ -443,6 +446,19 @@ def rebuild(w: Path, config: DatabaseConfig | None = None) -> int:
             if not state["item_id"] or not state["approved_hash"]:
                 print(folder.name[:12], "not linked to a database item; skipped")
                 return
+            target = state.get("target")
+            if target and target != session.config.backend:
+                raise ValueError(
+                    f"item was synced to {target}; refusing to rebuild it into "
+                    f"{session.config.backend}. Rebuild with that backend, or migrate it first"
+                )
+            if session.config.backend == STANDALONE:
+                expected = api.item_id_for(api.owner, state["source_key"])
+                if str(state["item_id"]) != expected:
+                    raise ValueError(
+                        "recorded item id was not created by this workspace's standalone "
+                        "database; refusing to recreate it (migrate or reset the item first)"
+                    )
             doc = approved(folder, state)
             if session.config.backend == STANDALONE:
                 api.register(state["item_id"], state["source_key"])
@@ -525,10 +541,46 @@ def migrate(
                 raise RuntimeError("previous PATCH outcome uncertain; resolve it first")
             doc = approved(folder, state)
             if state["item_id"]:
-                if _is_attached(api, state["item_id"]):
+                stored = None
+                attached = _is_attached(api, state["item_id"])
+                if attached:
+                    stored = store.get(state["item_id"])
+                if attached and stored is not None:
+                    if digest(stored) != state["approved_hash"]:
+                        raise ValueError(
+                            "the profile stored upstream differs from this approved "
+                            "snapshot; reconcile them before migrating"
+                        )
+                    if not apply:
+                        print(
+                            folder.name[:12],
+                            "PLAN already migrated (upstream item and profile both present)",
+                        )
+                        return
                     state["target"] = config.backend
+                    state["owner_id"] = api.owner
                     write(folder / "state.json", state)
-                    print(folder.name[:12], "already present upstream; marked migrated")
+                    print(folder.name[:12], "already migrated; marked")
+                    return
+                if attached:
+                    # The upload succeeded earlier but the extension profile was
+                    # never stored (or the database was rebuilt since). Finish the
+                    # sync for the existing item instead of treating it as done.
+                    if not apply:
+                        print(
+                            folder.name[:12],
+                            "PLAN finish: store the profile for upstream item",
+                            state["item_id"][:8],
+                            doc["profile"]["analysis"]["name"],
+                        )
+                        return
+                    backup = folder / "state.before-migrate.json"
+                    if not backup.exists():
+                        write(backup, state)
+                    state.update(phase="approved", owner_id=None, linked_existing=False)
+                    state.pop("attachments", None)
+                    write(folder / "state.json", state)
+                    sync_one(folder, api, store, True, False, False, config.backend)
                     return
                 if not apply:
                     print(
@@ -682,3 +734,152 @@ def resolve_attachment(w: Path, item, role: str, uploaded: bool) -> None:
 def _config_for(folder: Path, config: DatabaseConfig | None) -> DatabaseConfig:
     """Config for one item folder: the given one, or resolved for its workspace."""
     return config or DatabaseConfig.for_workspace(folder.parents[1])
+
+
+# -- evidence photos and new versions -----------------------------------------
+
+EVIDENCE_DIR = "evidence"
+EVIDENCE_MANIFEST = "manifest.json"
+EVIDENCE_ROLES = ("back", "detail", "label", "care")
+
+
+def evidence_manifest(folder: Path) -> dict:
+    """Evidence photos added after the item was staged, by role."""
+    path = folder / EVIDENCE_DIR / EVIDENCE_MANIFEST
+    return read(path) if path.exists() else {}
+
+
+def add_evidence(folder: Path, role: str, source: Path) -> dict:
+    """Attach one evidence photo (back/detail/label/care) to an existing item.
+
+    The approved snapshot is untouched: the photo only feeds a new analysis and
+    a new pending version, which a person has to approve.
+    """
+    if role not in EVIDENCE_ROLES:
+        raise ValueError("evidence role must be back, detail, label or care")
+    state = read(folder / "state.json")
+    manifest = evidence_manifest(folder)
+    if role in state["photos"] or role in manifest:
+        raise ValueError(f"{role} photo already staged for this item")
+    destination = folder / EVIDENCE_DIR / f"{role}.jpg"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    normalize(Path(source), destination, role)
+    manifest[role] = {
+        "original_sha256": hash_file(Path(source)),
+        "jpeg_sha256": hash_file(destination),
+        "added_at": now(),
+    }
+    write(folder / EVIDENCE_DIR / EVIDENCE_MANIFEST, manifest)
+    return manifest[role]
+
+
+def merged_photo_manifest(folder: Path, state: dict) -> dict:
+    """The staged photos plus any evidence added later, hash-checked."""
+    merged = dict(state["photos"])
+    for role, record in evidence_manifest(folder).items():
+        path = folder / EVIDENCE_DIR / f"{role}.jpg"
+        if not path.is_file() or hash_file(path) != record["jpeg_sha256"]:
+            raise ValueError(f"evidence photo {role} changed or is missing; re-add it")
+        merged[role] = record
+    return merged
+
+
+def analysis_photos(folder: Path, state: dict) -> dict[str, Path]:
+    """Every photo the model may look at: staged roles plus evidence."""
+    photos = photo_paths(folder, state)
+    for role, record in evidence_manifest(folder).items():
+        path = folder / EVIDENCE_DIR / f"{role}.jpg"
+        if not path.is_file() or hash_file(path) != record["jpeg_sha256"]:
+            raise ValueError(f"evidence photo {role} changed or is missing; re-add it")
+        photos[role] = path
+    return photos
+
+
+def reanalyze(w: Path, key: str) -> int:
+    """Analyse an approved item again into ``profile.next.json`` (never overwrites approval)."""
+    folder = records(w, [key])[0]
+    state = read(folder / "state.json")
+    if not state.get("approved_hash"):
+        raise ValueError("approve the item first; re-analysis creates a new version")
+    client = VisionClient.from_env()
+    try:
+        analysis, raw = client.analyze(analysis_photos(folder, state))
+        usage = getattr(client, "last_usage", None)
+    finally:
+        client.close()
+    write(
+        folder / "raw_ai_next.json",
+        {"model": client.model, "prompt_version": PROMPT_VERSION, "response": raw, "usage": usage},
+    )
+    write(folder / "profile.next.json", Profile(analysis=analysis).model_dump(mode="json"))
+    state["analysis_meta_next"] = {
+        "model": client.model,
+        "prompt_version": PROMPT_VERSION,
+        "analyzed_at": now(),
+        "usage": usage,
+    }
+    write(folder / "state.json", state)
+    print(folder.name[:12], "next draft ready:", analysis.name)
+    return 0
+
+
+def approve_next(folder: Path, apply: bool = False, config: DatabaseConfig | None = None) -> None:
+    """Approve ``profile.next.json`` as a new revision of a synced item."""
+    state = read(folder / "state.json")
+    if state["phase"] != "synced" or not state["item_id"]:
+        raise ValueError("only a synced item can take a new version")
+    draft_path = folder / "profile.next.json"
+    if not draft_path.is_file():
+        raise ValueError("no next draft; re-analyse or save one first")
+    profile = Profile.model_validate(read(draft_path))
+    if profile.analysis.category == "unknown":
+        raise ValueError("unknown category: correct the next draft before approving")
+    photos = merged_photo_manifest(folder, state)
+    review = profile.review
+    if review.composition_verified and "label" not in photos:
+        raise ValueError("verified composition requires a staged label photo")
+    if review.care_label_verified and not ({"label", "care"} & photos.keys()):
+        raise ValueError("verified care requires a staged label/care photo")
+    if review.brand_size_verified and "label" not in photos:
+        raise ValueError("verified brand/size requires a staged label photo")
+    for field, evidence in _evidences(profile.analysis):
+        if evidence.photo_role is not None and evidence.photo_role not in photos:
+            raise ValueError(
+                f"{field}: evidence refers to a '{evidence.photo_role}' photo that was not staged"
+            )
+    derived = derive(profile)
+    doc = {
+        "profile": profile.model_dump(mode="json"),
+        "derived": derived,
+        "photos": photos,
+        "provenance": state.get(
+            "analysis_meta_next", {"model": None, "prompt_version": None, "source": "manual"}
+        ),
+        "native_payload": native_payload(profile, derived),
+    }
+    new_hash = digest(doc)
+    expected = state["approved_hash"]
+    if new_hash == expected:
+        print("No changes")
+        return
+    if not apply:
+        print("PLAN new version", expected[:12], "->", new_hash[:12])
+        return
+    with open_session(_config_for(folder, config), workspace=folder.parents[1]) as session:
+        api = session.items
+        api.verify_owner()
+        if api.owner != state["owner_id"]:
+            raise ValueError("owner mismatch")
+        api.get(state["item_id"])
+        session.store.revise(state["item_id"], state["source_key"], expected, new_hash, doc)
+        # The database accepted the revision; now adopt it locally.
+        for role in evidence_manifest(folder):
+            (folder / EVIDENCE_DIR / f"{role}.jpg").replace(folder / "photos" / f"{role}.jpg")
+        shutil.rmtree(folder / EVIDENCE_DIR, ignore_errors=True)
+        write(folder / "approved.json", doc)
+        write(folder / "profile.json", doc["profile"])
+        state.update(approved_hash=new_hash, photos=photos, revised_at=now())
+        state.pop("analysis_meta_next", None)
+        write(folder / "state.json", state)
+        draft_path.unlink()
+        print(folder.name[:12], "approved a new version; native fields unchanged")

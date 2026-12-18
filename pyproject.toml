@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wardrobe-intelligence"
-version = "0.3.0"
+version = "0.4.0"
 description = "Review-first wardrobe intelligence: garment photo intake, evidence-backed profiles, care/temperature rules and a queryable wardrobe database (PGlite for development, PostgreSQL/Wardrowbe in production)."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -41,6 +41,7 @@ dependencies = [
     "Pillow>=13,<14",
     "python-dotenv>=1,<2",
     "psycopg[binary]>=3.2,<4",
+    "flask>=3,<4",
 ]
 
 [project.optional-dependencies]
@@ -66,6 +67,7 @@ include = ["wardrobe_intel*"]
 wardrobe_intel = ["*.json", "*.txt"]
 "wardrobe_intel.storage" = ["sql/*.sql"]
 "wardrobe_intel.pglite_host" = ["host.mjs", "package.json", "package-lock.json"]
+"wardrobe_intel.web" = ["templates/*.html", "static/*.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from wardrobe_intel import workflow
+from wardrobe_intel.models import Profile
 from wardrobe_intel.staging import read, write
 from wardrobe_intel.workflow import (
     approve_one,
@@ -50,6 +51,9 @@ class FakeApi:
         self.creates += 1
         return self.item
 
+    def item_id_for(self, owner, key):
+        return self.item
+
     def register(self, item_id, key):
         assert str(item_id) == self.item
 
@@ -62,18 +66,24 @@ class FakeApi:
 class FakeStore:
     def __init__(self):
         self.saved = {}
+        self.documents = {}
         self.revisions = []
 
     def save(self, item, key, digest, doc):
         if item in self.saved:
             assert self.saved[item] == digest
         self.saved[item] = digest
+        self.documents[item] = doc
 
     def revise(self, item, key, expected, new, doc):
         if self.saved[item] != expected:
             raise ValueError("revision conflict")
         self.saved[item] = new
+        self.documents[item] = doc
         self.revisions.append(new)
+
+    def get(self, item):
+        return self.documents.get(item)
 
     def check(self):
         pass
@@ -401,11 +411,15 @@ def test_migrate_skips_items_that_already_exist_upstream(staged, monkeypatch, ca
     state.update(item_id=upstream, owner_id=str(uuid4()), phase="synced")
     write(folder / "state.json", state)
     api = MigratingApi(existing=[upstream])
-    use_session(monkeypatch, MigratingSession(api))
+    session = MigratingSession(api)
+    session.store.save(
+        upstream, state["source_key"], state["approved_hash"], read(folder / "approved.json")
+    )
+    use_session(monkeypatch, session)
 
     attached = workflow.DatabaseConfig(backend="postgres")
     assert workflow.migrate(folder.parents[1], [], apply=True, config=attached) == 0
-    assert "already present upstream" in capsys.readouterr().out
+    assert "already migrated" in capsys.readouterr().out
     assert api.created == []
     assert read(folder / "state.json")["target"] == "postgres"
 
@@ -423,3 +437,174 @@ def test_migrate_skips_unapproved_items(staged, monkeypatch, capsys):
     attached = workflow.DatabaseConfig(backend="postgres")
     assert workflow.migrate(folder.parents[1], [], apply=True, config=attached) == 0
     assert "not approved" in capsys.readouterr().out
+
+
+def test_migrate_preview_never_writes_state(staged, monkeypatch, capsys):
+    folder, before = standalone_synced(staged)
+    api = MigratingApi(existing=[before["item_id"]])
+    use_session(monkeypatch, MigratingSession(api))
+
+    # Upstream item exists, profile missing: a preview must stay read-only.
+    assert (
+        workflow.migrate(
+            folder.parents[1], [], apply=False, config=workflow.DatabaseConfig(backend="postgres")
+        )
+        == 0
+    )
+    assert "PLAN finish" in capsys.readouterr().out
+    assert read(folder / "state.json") == before
+
+    # Upstream item and profile both present: still read-only.
+    session = MigratingSession(api)
+    session.store.save(
+        before["item_id"],
+        before["source_key"],
+        before["approved_hash"],
+        read(folder / "approved.json"),
+    )
+    use_session(monkeypatch, session)
+    assert (
+        workflow.migrate(
+            folder.parents[1], [], apply=False, config=workflow.DatabaseConfig(backend="postgres")
+        )
+        == 0
+    )
+    assert "PLAN already migrated" in capsys.readouterr().out
+    assert read(folder / "state.json") == before
+
+
+def test_migrate_resumes_when_upload_succeeded_but_profile_is_missing(staged, monkeypatch, capsys):
+    folder, before = standalone_synced(staged)
+    api = MigratingApi(existing=[before["item_id"]])  # the upload had already succeeded
+    session = MigratingSession(api)
+    use_session(monkeypatch, session)
+
+    attached = workflow.DatabaseConfig(backend="postgres")
+    assert workflow.migrate(folder.parents[1], [], apply=True, config=attached) == 0
+    assert "synced" in capsys.readouterr().out
+    after = read(folder / "state.json")
+    assert after["item_id"] == before["item_id"]  # the existing upstream item is kept
+    assert after["owner_id"] == api.owner and after["target"] == "postgres"
+    assert session.store.documents[before["item_id"]] == read(folder / "approved.json")
+    assert api.created == []  # no second upload
+
+    assert workflow.migrate(folder.parents[1], [], apply=True, config=attached) == 0
+    assert "already migrated" in capsys.readouterr().out
+
+
+def test_migrate_refuses_a_diverged_profile(staged, monkeypatch, capsys):
+    folder, before = standalone_synced(staged)
+    api = MigratingApi(existing=[before["item_id"]])
+    session = MigratingSession(api)
+    diverged = read(folder / "approved.json")
+    diverged["derived"]["temperature"]["min_c"] = -5
+    session.store.documents[before["item_id"]] = diverged
+    session.store.saved[before["item_id"]] = "0" * 64
+    use_session(monkeypatch, session)
+
+    # `each` turns the conflict into exit code 1 and one message per item.
+    code = workflow.migrate(
+        folder.parents[1], [], apply=True, config=workflow.DatabaseConfig(backend="postgres")
+    )
+    assert code == 1
+    assert "differs from this approved snapshot" in capsys.readouterr().err
+
+
+def test_rebuild_refuses_an_item_from_another_backend(staged, monkeypatch, capsys):
+    folder, _ = staged()
+    approve_one(folder)
+    state = read(folder / "state.json")
+    state.update(item_id=str(uuid4()), owner_id=str(uuid4()), phase="synced", target="postgres")
+    write(folder / "state.json", state)
+    use_session(monkeypatch, FakeSession())
+
+    assert workflow.rebuild(folder.parents[1]) == 1
+    assert "synced to postgres" in capsys.readouterr().err
+
+
+def test_rebuild_refuses_foreign_item_ids(staged, monkeypatch, capsys):
+    folder, _ = staged()
+    approve_one(folder)
+    state = read(folder / "state.json")
+    state.update(item_id=str(uuid4()), owner_id=str(uuid4()), phase="synced")  # no target
+    write(folder / "state.json", state)
+    use_session(monkeypatch, FakeSession())
+
+    assert workflow.rebuild(folder.parents[1]) == 1
+    assert "was not created by this workspace" in capsys.readouterr().err
+
+
+def test_add_evidence_and_approve_a_new_version(
+    staged, photo, sample_profile, monkeypatch, tmp_path
+):
+    folder, _ = staged()
+    approve_one(folder)
+    api, store = FakeApi(), FakeStore()
+    sync_one(folder, api, store, True)
+    before_hash = read(folder / "state.json")["approved_hash"]
+
+    label = photo(tmp_path / "label.png")
+    record = workflow.add_evidence(folder, "label", label)
+    assert record["jpeg_sha256"] and (folder / "evidence" / "label.jpg").is_file()
+    with pytest.raises(ValueError, match="already staged"):
+        workflow.add_evidence(folder, "label", label)
+    with pytest.raises(ValueError, match="role must be"):
+        workflow.add_evidence(folder, "main", label)
+
+    next_draft = sample_profile()
+    next_draft["analysis"]["name"] = "米白针织衫 v2"
+    write(folder / "profile.next.json", next_draft)
+
+    session = FakeSession()
+    session.items, session.store = api, store
+    use_session(monkeypatch, session)
+
+    workflow.approve_next(folder, apply=False)  # plan only
+    assert read(folder / "state.json")["approved_hash"] == before_hash
+
+    workflow.approve_next(folder, apply=True)
+    state = read(folder / "state.json")
+    assert state["approved_hash"] != before_hash and "label" in state["photos"]
+    assert read(folder / "profile.json")["analysis"]["name"] == "米白针织衫 v2"
+    assert store.revisions == [state["approved_hash"]]
+    assert not (folder / "profile.next.json").exists()
+    assert not (folder / "evidence").exists()
+    assert (folder / "photos" / "label.jpg").is_file()
+    assert approved(folder, state)["photos"] == state["photos"]
+
+
+def test_reanalyze_writes_a_pending_next_draft(
+    staged, photo, sample_profile, monkeypatch, tmp_path
+):
+    class FakeVision:
+        model = "fake-vl"
+
+        def __init__(self):
+            self.last_usage = {"total_tokens": 42}
+
+        def analyze(self, photos):
+            assert "label" in photos  # the evidence photo was fed to the model
+            return Profile.model_validate(sample_profile()).analysis, "{}"
+
+        def close(self):
+            pass
+
+    folder, _ = staged()
+    approve_one(folder)
+    workflow.add_evidence(folder, "label", photo(tmp_path / "label.png"))
+    monkeypatch.setattr(
+        workflow, "VisionClient", type("V", (), {"from_env": staticmethod(FakeVision)})
+    )
+
+    assert workflow.reanalyze(folder.parents[1], folder.name[:12]) == 0
+    next_draft = read(folder / "profile.next.json")
+    assert next_draft["analysis"]["category"] == "sweater"
+    assert read(folder / "state.json")["analysis_meta_next"]["usage"] == {"total_tokens": 42}
+    # the approved snapshot is untouched until someone approves the next draft
+    assert read(folder / "approved.json")["profile"]["analysis"]["name"] == "米白针织衫"
+
+
+def test_reanalyze_requires_an_approved_item(staged):
+    folder, _ = staged()
+    with pytest.raises(ValueError, match="approve the item first"):
+        workflow.reanalyze(folder.parents[1], folder.name[:12])
