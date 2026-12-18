@@ -1,0 +1,18 @@
+# What goes into the source distribution, beyond the package itself.
+include LICENSE
+include README.md
+include CHANGELOG.md
+include CONTRIBUTING.md
+include SECURITY.md
+include AGENTS.md
+include uv.lock
+recursive-include src/wardrobe_intel *.json *.txt *.sql *.mjs
+recursive-include tests *.py
+recursive-include docs *.md
+recursive-include examples *.py *.json
+recursive-include sql *.sql
+recursive-include schemas *.json
+# Never ship installed Node.js dependencies or anything local/private.
+prune src/wardrobe_intel/pglite_host/node_modules
+exclude .env .env.*
+global-exclude __pycache__ *.py[cod]

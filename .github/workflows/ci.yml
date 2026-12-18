@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: lint / test (${{ matrix.os }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+    env:
+      # The bundled PGlite host must run in CI: a missing host is a failure, not a skip.
+      WI_REQUIRE_PGLITE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install Python dependencies
+        run: uv sync --extra dev
+
+      - name: Ruff (lint and format)
+        run: |
+          uv run ruff check src tests examples
+          uv run ruff format --check src tests examples
+
+      - name: Install PGlite host dependencies
+        run: uv run wardrobe-intel db install
+
+      - name: Pytest (unit tests and integration tests on real PostgreSQL via PGlite)
+        run: uv run pytest
+
+  audit:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    # Advisories appear independently of this repository; report, do not block.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Python dependencies (pip-audit)
+        run: |
+          uv export --no-dev --no-emit-project --format requirements-txt --no-hashes > audit-requirements.txt
+          uvx pip-audit --no-deps --disable-pip -r audit-requirements.txt
+
+      - name: PGlite host dependencies (npm audit)
+        working-directory: src/wardrobe_intel/pglite_host
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --omit=dev

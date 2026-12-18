@@ -1,0 +1,674 @@
+[
+  {
+    "schema_version": "1.0",
+    "analysis": {
+      "name": "米白针织衫",
+      "category": "sweater",
+      "category_evidence": {
+        "source": "visual",
+        "confidence": 0.85,
+        "detail": "示例：单品外形",
+        "photo_role": "main"
+      },
+      "slot": "midlayer",
+      "colors": [
+        {
+          "name": "beige",
+          "hex": "#EEE5D4"
+        }
+      ],
+      "pattern": "solid",
+      "fit": "regular",
+      "silhouette": "示例轮廓",
+      "thickness": "medium",
+      "thickness_evidence": {
+        "source": "visual",
+        "confidence": 0.72,
+        "detail": "示例：视觉结构",
+        "photo_role": "main"
+      },
+      "lining": "unknown",
+      "material": {
+        "construction": "knit",
+        "fiber_guess": [],
+        "guess_evidence": {
+          "source": "unknown",
+          "confidence": 0,
+          "detail": "无实物成分证据",
+          "photo_role": "main"
+        },
+        "label_composition": [],
+        "composition_label_text": null
+      },
+      "brand_label": null,
+      "size_label": null,
+      "care_label_text": null,
+      "aesthetics": {
+        "maturity": {
+          "value": 63,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "visual_hardness": {
+          "value": 18,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "premium_look": {
+          "value": 84,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "formality": {
+          "value": 48,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "physical_stiffness": {
+          "value": 24,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        }
+      },
+      "styles": [
+        {
+          "tag": "old_money",
+          "affinity": 92,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示风格分数",
+            "photo_role": "main"
+          }
+        }
+      ],
+      "occasions": [
+        "casual"
+      ],
+      "observations": [
+        "合成示例数据，不代表真实衣物"
+      ]
+    },
+    "review": {}
+  },
+  {
+    "schema_version": "1.0",
+    "analysis": {
+      "name": "深蓝直筒牛仔裤",
+      "category": "jeans",
+      "category_evidence": {
+        "source": "visual",
+        "confidence": 0.85,
+        "detail": "示例：单品外形",
+        "photo_role": "main"
+      },
+      "slot": "bottom",
+      "colors": [
+        {
+          "name": "navy",
+          "hex": "#233C52"
+        }
+      ],
+      "pattern": "solid",
+      "fit": "regular",
+      "silhouette": "示例轮廓",
+      "thickness": "medium",
+      "thickness_evidence": {
+        "source": "visual",
+        "confidence": 0.72,
+        "detail": "示例：视觉结构",
+        "photo_role": "main"
+      },
+      "lining": "unknown",
+      "material": {
+        "construction": "denim",
+        "fiber_guess": [],
+        "guess_evidence": {
+          "source": "unknown",
+          "confidence": 0,
+          "detail": "无实物成分证据",
+          "photo_role": "main"
+        },
+        "label_composition": [],
+        "composition_label_text": null
+      },
+      "brand_label": null,
+      "size_label": null,
+      "care_label_text": null,
+      "aesthetics": {
+        "maturity": {
+          "value": 42,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "visual_hardness": {
+          "value": 77,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "premium_look": {
+          "value": 50,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "formality": {
+          "value": 30,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "physical_stiffness": {
+          "value": 70,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        }
+      },
+      "styles": [
+        {
+          "tag": "old_money",
+          "affinity": 48,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示风格分数",
+            "photo_role": "main"
+          }
+        }
+      ],
+      "occasions": [
+        "casual"
+      ],
+      "observations": [
+        "合成示例数据，不代表真实衣物"
+      ]
+    },
+    "review": {}
+  },
+  {
+    "schema_version": "1.0",
+    "analysis": {
+      "name": "棕色乐福鞋",
+      "category": "shoes",
+      "category_evidence": {
+        "source": "visual",
+        "confidence": 0.85,
+        "detail": "示例：单品外形",
+        "photo_role": "main"
+      },
+      "slot": "shoes",
+      "colors": [
+        {
+          "name": "brown",
+          "hex": "#624332"
+        }
+      ],
+      "pattern": "solid",
+      "fit": "regular",
+      "silhouette": "示例轮廓",
+      "thickness": "medium",
+      "thickness_evidence": {
+        "source": "visual",
+        "confidence": 0.72,
+        "detail": "示例：视觉结构",
+        "photo_role": "main"
+      },
+      "lining": "unknown",
+      "material": {
+        "construction": "leather_like",
+        "fiber_guess": [],
+        "guess_evidence": {
+          "source": "unknown",
+          "confidence": 0,
+          "detail": "无实物成分证据",
+          "photo_role": "main"
+        },
+        "label_composition": [],
+        "composition_label_text": null
+      },
+      "brand_label": null,
+      "size_label": null,
+      "care_label_text": null,
+      "aesthetics": {
+        "maturity": {
+          "value": 78,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "visual_hardness": {
+          "value": 62,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "premium_look": {
+          "value": 82,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "formality": {
+          "value": 65,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "physical_stiffness": {
+          "value": 75,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        }
+      },
+      "styles": [
+        {
+          "tag": "old_money",
+          "affinity": 89,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示风格分数",
+            "photo_role": "main"
+          }
+        }
+      ],
+      "occasions": [
+        "casual"
+      ],
+      "observations": [
+        "合成示例数据，不代表真实衣物"
+      ]
+    },
+    "review": {}
+  },
+  {
+    "schema_version": "1.0",
+    "analysis": {
+      "name": "炭灰西裤",
+      "category": "trousers",
+      "category_evidence": {
+        "source": "visual",
+        "confidence": 0.85,
+        "detail": "示例：单品外形",
+        "photo_role": "main"
+      },
+      "slot": "bottom",
+      "colors": [
+        {
+          "name": "gray",
+          "hex": "#44474D"
+        }
+      ],
+      "pattern": "solid",
+      "fit": "regular",
+      "silhouette": "示例轮廓",
+      "thickness": "medium",
+      "thickness_evidence": {
+        "source": "visual",
+        "confidence": 0.72,
+        "detail": "示例：视觉结构",
+        "photo_role": "main"
+      },
+      "lining": "unknown",
+      "material": {
+        "construction": "woven",
+        "fiber_guess": [],
+        "guess_evidence": {
+          "source": "unknown",
+          "confidence": 0,
+          "detail": "无实物成分证据",
+          "photo_role": "main"
+        },
+        "label_composition": [],
+        "composition_label_text": null
+      },
+      "brand_label": null,
+      "size_label": null,
+      "care_label_text": null,
+      "aesthetics": {
+        "maturity": {
+          "value": 80,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "visual_hardness": {
+          "value": 65,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "premium_look": {
+          "value": 84,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "formality": {
+          "value": 80,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "physical_stiffness": {
+          "value": 55,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        }
+      },
+      "styles": [
+        {
+          "tag": "old_money",
+          "affinity": 90,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示风格分数",
+            "photo_role": "main"
+          }
+        }
+      ],
+      "occasions": [
+        "casual"
+      ],
+      "observations": [
+        "合成示例数据，不代表真实衣物"
+      ]
+    },
+    "review": {}
+  },
+  {
+    "schema_version": "1.0",
+    "analysis": {
+      "name": "白色衬衫",
+      "category": "shirt",
+      "category_evidence": {
+        "source": "visual",
+        "confidence": 0.85,
+        "detail": "示例：单品外形",
+        "photo_role": "main"
+      },
+      "slot": "top",
+      "colors": [
+        {
+          "name": "white",
+          "hex": "#F5F3ED"
+        }
+      ],
+      "pattern": "solid",
+      "fit": "regular",
+      "silhouette": "示例轮廓",
+      "thickness": "light",
+      "thickness_evidence": {
+        "source": "visual",
+        "confidence": 0.72,
+        "detail": "示例：视觉结构",
+        "photo_role": "main"
+      },
+      "lining": "unknown",
+      "material": {
+        "construction": "woven",
+        "fiber_guess": [],
+        "guess_evidence": {
+          "source": "unknown",
+          "confidence": 0,
+          "detail": "无实物成分证据",
+          "photo_role": "main"
+        },
+        "label_composition": [],
+        "composition_label_text": null
+      },
+      "brand_label": null,
+      "size_label": null,
+      "care_label_text": null,
+      "aesthetics": {
+        "maturity": {
+          "value": 70,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "visual_hardness": {
+          "value": 45,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "premium_look": {
+          "value": 78,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "formality": {
+          "value": 66,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "physical_stiffness": {
+          "value": 45,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        }
+      },
+      "styles": [
+        {
+          "tag": "old_money",
+          "affinity": 86,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示风格分数",
+            "photo_role": "main"
+          }
+        }
+      ],
+      "occasions": [
+        "casual"
+      ],
+      "observations": [
+        "合成示例数据，不代表真实衣物"
+      ]
+    },
+    "review": {}
+  },
+  {
+    "schema_version": "1.0",
+    "analysis": {
+      "name": "驼色长外套",
+      "category": "coat",
+      "category_evidence": {
+        "source": "visual",
+        "confidence": 0.85,
+        "detail": "示例：单品外形",
+        "photo_role": "main"
+      },
+      "slot": "outerwear",
+      "colors": [
+        {
+          "name": "beige",
+          "hex": "#B69168"
+        }
+      ],
+      "pattern": "solid",
+      "fit": "regular",
+      "silhouette": "示例轮廓",
+      "thickness": "heavy",
+      "thickness_evidence": {
+        "source": "visual",
+        "confidence": 0.72,
+        "detail": "示例：视觉结构",
+        "photo_role": "main"
+      },
+      "lining": "unknown",
+      "material": {
+        "construction": "woven",
+        "fiber_guess": [],
+        "guess_evidence": {
+          "source": "unknown",
+          "confidence": 0,
+          "detail": "无实物成分证据",
+          "photo_role": "main"
+        },
+        "label_composition": [],
+        "composition_label_text": null
+      },
+      "brand_label": null,
+      "size_label": null,
+      "care_label_text": null,
+      "aesthetics": {
+        "maturity": {
+          "value": 85,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "visual_hardness": {
+          "value": 70,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "premium_look": {
+          "value": 90,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "formality": {
+          "value": 76,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        },
+        "physical_stiffness": {
+          "value": 75,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示锚点，非真实识别",
+            "photo_role": "main"
+          }
+        }
+      },
+      "styles": [
+        {
+          "tag": "old_money",
+          "affinity": 92,
+          "evidence": {
+            "source": "visual",
+            "confidence": 0.85,
+            "detail": "演示风格分数",
+            "photo_role": "main"
+          }
+        }
+      ],
+      "occasions": [
+        "casual"
+      ],
+      "observations": [
+        "合成示例数据，不代表真实衣物"
+      ]
+    },
+    "review": {}
+  }
+]

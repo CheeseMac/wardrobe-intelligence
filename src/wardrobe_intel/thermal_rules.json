@@ -1,0 +1,134 @@
+{
+  "version": "thermal-heuristic-v1",
+  "description": "Starting hypotheses only; Celsius; walking, dry low-wind weather, ordinary companion layers; not safety ratings.",
+  "slots": {
+    "top": [
+      [
+        24,
+        35
+      ],
+      [
+        20,
+        32
+      ],
+      [
+        15,
+        27
+      ],
+      [
+        9,
+        22
+      ],
+      [
+        3,
+        16
+      ]
+    ],
+    "midlayer": [
+      [
+        20,
+        28
+      ],
+      [
+        16,
+        25
+      ],
+      [
+        10,
+        22
+      ],
+      [
+        4,
+        17
+      ],
+      [
+        -2,
+        12
+      ]
+    ],
+    "outerwear": [
+      [
+        19,
+        27
+      ],
+      [
+        14,
+        23
+      ],
+      [
+        7,
+        19
+      ],
+      [
+        0,
+        13
+      ],
+      [
+        -8,
+        7
+      ]
+    ],
+    "bottom": [
+      [
+        25,
+        35
+      ],
+      [
+        20,
+        33
+      ],
+      [
+        12,
+        29
+      ],
+      [
+        4,
+        22
+      ],
+      [
+        -3,
+        14
+      ]
+    ],
+    "onepiece": [
+      [
+        24,
+        35
+      ],
+      [
+        20,
+        32
+      ],
+      [
+        14,
+        27
+      ],
+      [
+        7,
+        21
+      ],
+      [
+        0,
+        15
+      ]
+    ]
+  },
+  "season_bands": {
+    "spring": [
+      10,
+      23
+    ],
+    "summer": [
+      24,
+      40
+    ],
+    "autumn": [
+      8,
+      22
+    ],
+    "winter": [
+      -20,
+      9
+    ]
+  }
+}

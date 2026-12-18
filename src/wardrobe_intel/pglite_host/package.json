@@ -1,0 +1,18 @@
+{
+  "name": "wardrobe-intelligence-pglite-host",
+  "version": "0.2.0",
+  "private": true,
+  "description": "PGlite host process used by the wardrobe-intelligence Python package as its development database. Versions are pinned exactly; install with `npm ci`.",
+  "type": "module",
+  "main": "host.mjs",
+  "scripts": {
+    "start": "node host.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@electric-sql/pglite-socket": "0.3.4"
+  }
+}

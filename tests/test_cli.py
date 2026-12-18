@@ -1,0 +1,136 @@
+"""Command line: parsing, dispatch and the guards that need no database."""
+
+import pytest
+
+from wardrobe_intel import workflow
+from wardrobe_intel.cli import build_parser, main
+from wardrobe_intel.staging import read
+
+
+def test_every_command_is_listed(capsys):
+    with pytest.raises(SystemExit) as info:
+        main(["--help"])
+    assert info.value.code == 0
+    out = capsys.readouterr().out
+    for command in [
+        "stage",
+        "analyze",
+        "status",
+        "approve",
+        "prepare-revision",
+        "revise",
+        "resolve-native",
+        "link",
+        "sync",
+        "export",
+        "attach",
+        "resolve-attachment",
+        "db",
+    ]:
+        assert command in out
+    with pytest.raises(SystemExit) as info:
+        main(["db", "--help"])
+    assert info.value.code == 0
+    out = capsys.readouterr().out
+    for command in [
+        "install",
+        "status",
+        "migrate",
+        "serve",
+        "query",
+        "catalog",
+        "rebuild",
+        "reset",
+    ]:
+        assert command in out
+
+
+def test_db_backend_must_be_known():
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["--db-backend", "mysql", "status"])
+
+
+def test_status_export_and_approve(staged, tmp_path, capsys):
+    folder, _ = staged()
+    workspace = folder.parents[1]
+    assert main(["--workspace", str(workspace), "status"]) == 0
+    assert "staged" in capsys.readouterr().out
+    assert main(["--workspace", str(workspace), "approve", folder.name[:12]]) == 0
+    assert read(folder / "state.json")["phase"] == "approved"
+    out = tmp_path / "out" / "review.csv"
+    assert main(["--workspace", str(workspace), "export", str(out)]) == 0
+    assert (
+        out.read_text(encoding="utf-8-sig").splitlines()[0].startswith("source_key,item_id,phase")
+    )
+
+
+def test_sync_plan_never_opens_a_database(staged, monkeypatch, capsys):
+    def refuse(*args, **kwargs):
+        raise AssertionError("a plan must not open a database session")
+
+    monkeypatch.setattr(workflow, "open_session", refuse)
+    folder, _ = staged()
+    workspace = folder.parents[1]
+    approve = main(["--workspace", str(workspace), "approve", folder.name])
+    assert approve == 0
+    assert main(["--workspace", str(workspace), "sync"]) == 0
+    assert "PLAN" in capsys.readouterr().out
+    assert read(folder / "state.json")["phase"] == "approved"
+
+
+def test_errors_are_reported_without_a_traceback(staged, capsys):
+    folder, _ = staged()
+    workspace = str(folder.parents[1])
+    assert main(["--workspace", workspace, "approve", "not-hex"]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("ERROR: ") and error.count("\n") == 1
+    assert "hexadecimal" in error
+    assert main(["--workspace", workspace, "approve", "abc"]) == 1
+    assert "ERROR: missing or ambiguous id" in capsys.readouterr().err
+
+
+def test_stale_workspace_lock_is_reported(tmp_path, capsys):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / ".write-lock").write_text("0")
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    assert main(["--workspace", str(workspace), "stage", str(inbox)]) == 1
+    assert "workspace locked" in capsys.readouterr().err
+
+
+def test_postgres_backend_needs_a_url(tmp_path, capsys):
+    assert (
+        main(["--workspace", str(tmp_path / "ws"), "--db-backend", "postgres", "db", "status"]) == 1
+    )
+    assert "DATABASE_URL is required" in capsys.readouterr().err
+    assert (
+        main(["--workspace", str(tmp_path / "ws"), "--db-backend", "postgres", "db", "serve"]) == 1
+    )
+    assert "only applies to the embedded database" in capsys.readouterr().err
+
+
+def test_db_reset_needs_confirmation(tmp_path, capsys):
+    workspace = tmp_path / "ws"
+    data_dir = workspace / "pglite-data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "PG_VERSION").write_text("19")
+    (data_dir / "base").mkdir()
+    (data_dir / "base" / "keepme").write_text("data")
+
+    assert main(["--workspace", str(workspace), "db", "reset"]) == 1
+    assert "Refusing to delete" in capsys.readouterr().out and data_dir.exists()
+
+    (data_dir / "PG_VERSION").unlink()  # no longer recognisable as a PGlite data directory
+    assert main(["--workspace", str(workspace), "db", "reset", "--yes"]) == 1
+    assert "not a PGlite data directory" in capsys.readouterr().err and data_dir.exists()
+
+    (data_dir / "PG_VERSION").write_text("19")
+    assert main(["--workspace", str(workspace), "db", "reset", "--yes"]) == 0
+    assert not data_dir.exists() and workspace.exists()  # the workspace itself survives
+
+
+def test_invalid_port_is_rejected(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("PGLITE_PORT", "70000")
+    assert main(["--workspace", str(tmp_path / "ws"), "db", "status"]) == 1
+    assert "PGLITE_PORT" in capsys.readouterr().err

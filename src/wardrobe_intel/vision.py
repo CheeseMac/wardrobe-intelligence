@@ -1,0 +1,83 @@
+import base64
+import json
+import os
+from importlib.resources import files
+from pathlib import Path
+from urllib.parse import urlparse
+
+import httpx
+
+from .models import Analysis
+
+
+def _local(host):
+    return host in {"localhost", "127.0.0.1", "::1"}
+
+
+class VisionClient:
+    def __init__(
+        self, base_url, api_key, model, *, allow_remote=False, json_mode=False, transport=None
+    ):
+        host = urlparse(base_url).hostname
+        if not host or urlparse(base_url).scheme not in {"http", "https"}:
+            raise ValueError("invalid AI_BASE_URL")
+        if not _local(host) and not allow_remote:
+            raise ValueError(
+                "remote vision blocked; set ALLOW_REMOTE_VISION=true only with consent"
+            )
+        if not _local(host) and urlparse(base_url).scheme != "https":
+            raise ValueError("remote AI endpoint must use HTTPS (or use a local tunnel)")
+        self.model, self.json_mode = model, json_mode
+        self.client = httpx.Client(
+            base_url=base_url.rstrip("/") + "/",
+            timeout=120,
+            headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
+            transport=transport,
+            follow_redirects=False,
+        )
+
+    @classmethod
+    def from_env(cls):
+        return cls(
+            os.environ["AI_BASE_URL"],
+            os.getenv("AI_API_KEY", ""),
+            os.environ["AI_VISION_MODEL"],
+            allow_remote=os.getenv("ALLOW_REMOTE_VISION", "false").lower() == "true",
+            json_mode=os.getenv("AI_JSON_MODE", "false").lower() == "true",
+        )
+
+    def analyze(self, photos: dict[str, Path]):
+        prompt = files("wardrobe_intel").joinpath("vision_prompt.txt").read_text(encoding="utf-8")
+        schema = json.dumps(Analysis.model_json_schema(), ensure_ascii=False)
+        content = [{"type": "text", "text": "以下图片属于一件衣服。返回符合 schema 的 JSON。"}]
+        for role, p in photos.items():
+            encoded = base64.b64encode(p.read_bytes()).decode("ascii")
+            content.extend(
+                [
+                    {"type": "text", "text": f"照片角色: {role}"},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": "data:image/jpeg;base64," + encoded},
+                    },
+                ]
+            )
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": prompt + "\nJSON Schema:\n" + schema},
+                {"role": "user", "content": content},
+            ],
+        }
+        if self.json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        response = self.client.post("chat/completions", json=payload)
+        response.raise_for_status()
+        raw = response.json()["choices"][0]["message"]["content"]
+        if not isinstance(raw, str):
+            raise ValueError("AI returned non-text content")
+        # No unsafe eval, no arbitrary substring extraction.
+        obj = json.loads(raw)
+        return Analysis.model_validate(obj), raw
+
+    def close(self):
+        self.client.close()

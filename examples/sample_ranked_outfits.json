@@ -1,0 +1,78 @@
+[
+  {
+    "item_ids": [
+      "b536653bcfa53a45093735ffa124ed26ba892dbd2c0f1daf8ecd396458a19a6c",
+      "f1d9900faff3f8ee8dcf0136c8117707b9ad63452908f3af9d4ed15671ff2556",
+      "91464a41fd9968bbc237982962286664348d4be58f4358b130da6094d3a5c882"
+    ],
+    "parts": {
+      "aesthetic_target": 94.07692307692308,
+      "style": 90.53846153846153,
+      "temperature": 100,
+      "color": 90.0
+    },
+    "score": 94.06,
+    "coverage": 1.0
+  },
+  {
+    "item_ids": [
+      "b536653bcfa53a45093735ffa124ed26ba892dbd2c0f1daf8ecd396458a19a6c",
+      "c5d507b1b57b31ed10540cf9f9f8a0ab1462b62c71df7c4f9e49174a664c72d2",
+      "91464a41fd9968bbc237982962286664348d4be58f4358b130da6094d3a5c882"
+    ],
+    "parts": {
+      "aesthetic_target": 94.33333333333333,
+      "style": 74.38461538461539,
+      "temperature": 100,
+      "color": 91.73847517730496
+    },
+    "score": 90.37,
+    "coverage": 1.0
+  },
+  {
+    "item_ids": [
+      "f639407270e3448e7abc1c8db1bb590bfd86a42a0d554a15eb39abcb64c8b7c7",
+      "f1d9900faff3f8ee8dcf0136c8117707b9ad63452908f3af9d4ed15671ff2556",
+      "91464a41fd9968bbc237982962286664348d4be58f4358b130da6094d3a5c882"
+    ],
+    "parts": {
+      "aesthetic_target": 90.48717948717949,
+      "style": 88.23076923076923,
+      "temperature": 76,
+      "color": 90.0
+    },
+    "score": 86.23,
+    "coverage": 1.0
+  },
+  {
+    "item_ids": [
+      "f639407270e3448e7abc1c8db1bb590bfd86a42a0d554a15eb39abcb64c8b7c7",
+      "c5d507b1b57b31ed10540cf9f9f8a0ab1462b62c71df7c4f9e49174a664c72d2",
+      "91464a41fd9968bbc237982962286664348d4be58f4358b130da6094d3a5c882"
+    ],
+    "parts": {
+      "aesthetic_target": 91.0,
+      "style": 72.07692307692308,
+      "temperature": 76,
+      "color": 91.73847517730496
+    },
+    "score": 82.63,
+    "coverage": 1.0
+  },
+  {
+    "item_ids": [
+      "b536653bcfa53a45093735ffa124ed26ba892dbd2c0f1daf8ecd396458a19a6c",
+      "f1d9900faff3f8ee8dcf0136c8117707b9ad63452908f3af9d4ed15671ff2556",
+      "91464a41fd9968bbc237982962286664348d4be58f4358b130da6094d3a5c882",
+      "09d1d3b595a7a0ce4a6f9e6c36540a78e6ebe5c85c4918360329322a7a261aa5"
+    ],
+    "parts": {
+      "aesthetic_target": 89.38461538461537,
+      "style": 91.02564102564102,
+      "temperature": 40,
+      "color": 90.46634615384615
+    },
+    "score": 77.61,
+    "coverage": 1.0
+  }
+]

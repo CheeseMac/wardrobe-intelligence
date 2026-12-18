@@ -1,0 +1,504 @@
+{
+  "$defs": {
+    "Aesthetics": {
+      "additionalProperties": false,
+      "properties": {
+        "maturity": {
+          "$ref": "#/$defs/Axis"
+        },
+        "visual_hardness": {
+          "$ref": "#/$defs/Axis"
+        },
+        "premium_look": {
+          "$ref": "#/$defs/Axis"
+        },
+        "formality": {
+          "$ref": "#/$defs/Axis"
+        },
+        "physical_stiffness": {
+          "$ref": "#/$defs/Axis"
+        }
+      },
+      "required": [
+        "maturity",
+        "visual_hardness",
+        "premium_look",
+        "formality",
+        "physical_stiffness"
+      ],
+      "title": "Aesthetics",
+      "type": "object"
+    },
+    "Axis": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        }
+      },
+      "required": [
+        "value",
+        "evidence"
+      ],
+      "title": "Axis",
+      "type": "object"
+    },
+    "Color": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "hex": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hex"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Color",
+      "type": "object"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "enum": [
+            "visual",
+            "label",
+            "user",
+            "unknown"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "detail": {
+          "maxLength": 500,
+          "title": "Detail",
+          "type": "string"
+        },
+        "photo_role": {
+          "anyOf": [
+            {
+              "enum": [
+                "main",
+                "back",
+                "detail",
+                "label",
+                "care"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Photo Role"
+        }
+      },
+      "required": [
+        "source",
+        "confidence",
+        "detail"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "FiberPercent": {
+      "additionalProperties": false,
+      "properties": {
+        "fiber": {
+          "enum": [
+            "cotton",
+            "wool",
+            "cashmere",
+            "silk",
+            "linen",
+            "polyester",
+            "nylon",
+            "viscose",
+            "lyocell",
+            "acrylic",
+            "elastane",
+            "leather",
+            "down",
+            "other",
+            "unknown"
+          ],
+          "title": "Fiber",
+          "type": "string"
+        },
+        "percent": {
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "title": "Percent",
+          "type": "number"
+        }
+      },
+      "required": [
+        "fiber",
+        "percent"
+      ],
+      "title": "FiberPercent",
+      "type": "object"
+    },
+    "Material": {
+      "additionalProperties": false,
+      "properties": {
+        "construction": {
+          "enum": [
+            "knit",
+            "woven",
+            "denim",
+            "leather_like",
+            "fleece",
+            "other",
+            "unknown"
+          ],
+          "title": "Construction",
+          "type": "string"
+        },
+        "fiber_guess": {
+          "items": {
+            "enum": [
+              "cotton",
+              "wool",
+              "cashmere",
+              "silk",
+              "linen",
+              "polyester",
+              "nylon",
+              "viscose",
+              "lyocell",
+              "acrylic",
+              "elastane",
+              "leather",
+              "down",
+              "other",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Fiber Guess",
+          "type": "array"
+        },
+        "guess_evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "label_composition": {
+          "items": {
+            "$ref": "#/$defs/FiberPercent"
+          },
+          "maxItems": 10,
+          "title": "Label Composition",
+          "type": "array"
+        },
+        "composition_label_text": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Composition Label Text"
+        }
+      },
+      "required": [
+        "construction",
+        "guess_evidence"
+      ],
+      "title": "Material",
+      "type": "object"
+    },
+    "StyleTag": {
+      "additionalProperties": false,
+      "properties": {
+        "tag": {
+          "enum": [
+            "old_money",
+            "quiet_luxury",
+            "minimalist",
+            "preppy",
+            "business",
+            "smart_casual",
+            "streetwear",
+            "workwear",
+            "outdoor",
+            "athleisure",
+            "vintage",
+            "romantic",
+            "cute",
+            "gorpcore",
+            "formal",
+            "casual",
+            "other"
+          ],
+          "title": "Tag",
+          "type": "string"
+        },
+        "affinity": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Affinity",
+          "type": "integer"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        }
+      },
+      "required": [
+        "tag",
+        "affinity",
+        "evidence"
+      ],
+      "title": "StyleTag",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "category": {
+      "enum": [
+        "tshirt",
+        "polo",
+        "shirt",
+        "sweater",
+        "cardigan",
+        "hoodie",
+        "vest",
+        "blazer",
+        "jacket",
+        "trench",
+        "coat",
+        "down_jacket",
+        "jeans",
+        "trousers",
+        "shorts",
+        "skirt",
+        "dress",
+        "suit",
+        "shoes",
+        "bag",
+        "accessory",
+        "other",
+        "unknown"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "category_evidence": {
+      "$ref": "#/$defs/Evidence"
+    },
+    "slot": {
+      "enum": [
+        "top",
+        "midlayer",
+        "outerwear",
+        "bottom",
+        "onepiece",
+        "shoes",
+        "accessory",
+        "unknown"
+      ],
+      "title": "Slot",
+      "type": "string"
+    },
+    "colors": {
+      "items": {
+        "$ref": "#/$defs/Color"
+      },
+      "maxItems": 5,
+      "title": "Colors",
+      "type": "array"
+    },
+    "pattern": {
+      "anyOf": [
+        {
+          "maxLength": 80,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pattern"
+    },
+    "fit": {
+      "anyOf": [
+        {
+          "maxLength": 80,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fit"
+    },
+    "silhouette": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Silhouette"
+    },
+    "thickness": {
+      "enum": [
+        "very_light",
+        "light",
+        "medium",
+        "heavy",
+        "very_heavy",
+        "unknown"
+      ],
+      "title": "Thickness",
+      "type": "string"
+    },
+    "thickness_evidence": {
+      "$ref": "#/$defs/Evidence"
+    },
+    "lining": {
+      "enum": [
+        "yes",
+        "no",
+        "unknown"
+      ],
+      "title": "Lining",
+      "type": "string"
+    },
+    "material": {
+      "$ref": "#/$defs/Material"
+    },
+    "brand_label": {
+      "anyOf": [
+        {
+          "maxLength": 100,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Brand Label"
+    },
+    "size_label": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Size Label"
+    },
+    "care_label_text": {
+      "anyOf": [
+        {
+          "maxLength": 1000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Care Label Text"
+    },
+    "aesthetics": {
+      "$ref": "#/$defs/Aesthetics"
+    },
+    "styles": {
+      "items": {
+        "$ref": "#/$defs/StyleTag"
+      },
+      "maxItems": 8,
+      "title": "Styles",
+      "type": "array"
+    },
+    "occasions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Occasions",
+      "type": "array"
+    },
+    "observations": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Observations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "category",
+    "category_evidence",
+    "slot",
+    "thickness",
+    "thickness_evidence",
+    "lining",
+    "material",
+    "aesthetics"
+  ],
+  "title": "Analysis",
+  "type": "object"
+}

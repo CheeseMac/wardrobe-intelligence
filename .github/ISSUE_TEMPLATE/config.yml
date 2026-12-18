@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全问题
+    url: https://github.com/CheeseMac/wardrobe-intelligence/security/policy
+    about: 漏洞请私下反馈，不要公开提 issue。

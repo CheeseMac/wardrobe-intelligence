@@ -1,0 +1,8 @@
+# Store text with LF in the repository so tools behave the same on every platform.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+# Generated dependency manifest: keep exact bytes.
+src/wardrobe_intel/pglite_host/package-lock.json -text
+# License text is compared verbatim.
+LICENSE -text

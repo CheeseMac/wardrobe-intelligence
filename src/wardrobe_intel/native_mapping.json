@@ -1,0 +1,12 @@
+{
+  "type_candidates": {
+    "tshirt":"t-shirt","polo":"polo","shirt":"shirt","sweater":"sweater",
+    "cardigan":"cardigan","hoodie":"hoodie","vest":"vest","blazer":"blazer",
+    "jacket":"jacket","trench":"coat","coat":"coat","down_jacket":"jacket",
+    "jeans":"pants","trousers":"pants","shorts":"shorts","skirt":"skirt",
+    "dress":"dress","suit":"suit","shoes":"shoes","bag":"bag","accessory":"accessory"
+  },
+  "color_candidates": ["white","black","gray","beige","brown","navy","blue","green",
+                       "red","pink","purple","yellow","orange"],
+  "style_min_affinity": 65
+}

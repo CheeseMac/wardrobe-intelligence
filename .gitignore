@@ -1,0 +1,39 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node dependencies of the bundled PGlite host (installed with `wardrobe-intel db install`)
+node_modules/
+
+# Private data: never commit real wardrobe data
+#   workspace/  = staged photos, drafts, approved snapshots, raw model output
+#   */pglite-data/ = the embedded PostgreSQL database of a workspace
+workspace/
+demo-workspace/
+pglite-data/
+inbox/
+*.db
+*.sqlite
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
