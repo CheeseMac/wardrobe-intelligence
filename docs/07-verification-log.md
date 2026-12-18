@@ -94,8 +94,34 @@
 - 真实 Wardrowbe 实例：上传、PATCH、附图、`upload_keys` 幂等。
 - **真实 PostgreSQL 服务**上的迁移、`wi_importer` 权限、并发修订（嵌入式数据库是单连接，验证不了并发）。
 - 接入模式下的迁移执行路径（`db migrate --url`）与“单机模式 → 接入模式”的 `db rebuild` 迁移演练。
-- Linux 与 macOS：本机只跑了 Windows；CI 配置了 ubuntu + windows，但**还没有在 GitHub 上实际运行过**。
+- macOS：CI 矩阵只有 ubuntu 和 windows（Linux 已由 CI 覆盖，见下方“GitHub 仓库与首次 CI”），macOS 没有跑过。
 - 手机采集界面、Web 审核页面（未开始）。
+
+## 2026-12-18 · GitHub 仓库与首次 CI
+
+### 仓库
+
+- 公开仓库 `CheeseMac/wardrobe-intelligence`，默认分支 `main`，初始提交 `55ff627`（78 个文件）。
+- 许可证：公开但**保留所有权利**，未授予使用许可（元数据 `LicenseRef-Proprietary`）；作者计划将来以服务形式提供。GitHub 识别为 “Other”。
+- 描述与 topics（wardrobe、outfit-recommendation、vision-language-model、postgresql、pglite、clothing）已设置；已开启私有漏洞报告（SECURITY.md 指向的渠道）。
+- 发布前关卡：Python 3.12.10 与 3.13.2 上各 **116 个测试通过**；`ruff check`、`ruff format --check` 全绿；78 个待发布文件的密钥 / 本机路径 / 个人信息扫描 0 命中；39 处相对链接全部可解析。
+
+### CI
+
+`.github/workflows/ci.yml`：`ubuntu-latest` 与 `windows-latest` × Python 3.11 / 3.12 / 3.13 共 6 个测试任务（含 PGlite 真进程集成测试，`WI_REQUIRE_PGLITE=1` 保证宿主缺失时失败而不是跳过），外加一个依赖审计任务（`pip-audit` + `npm audit`，允许失败、不阻塞合并）。
+
+| 运行 | 触发 | 结果 |
+|---|---|---|
+| [50231437459](https://github.com/CheeseMac/wardrobe-intelligence/actions/runs/50231437459) | 初始提交 `55ff627` | 7/7 通过，约 1 分 41 秒；带一条 Node.js 20 弃用提示（Action 版本基于 node20） |
+| [50233424482](https://github.com/CheeseMac/wardrobe-intelligence/actions/runs/50233424482) | `fe2ecd4` 升级 Action：checkout / setup-node / setup-python 到 v7，setup-uv 无浮动大版本标签故钉到 v10.4.2 的提交 | 7/7 通过，约 1 分 52 秒；弃用提示消失 |
+
+### 推送过程中的网络
+
+本机全局 git 代理指向 `127.0.0.1:7890`。代理软件未启动时，`github.com` 直连会被间歇性重置（同期 `api.github.com` 可通、普通网络正常），首个提交恰好赶上可用窗口推送成功，第二个提交等待无果后由用户启动代理完成推送（`55ff627..fe2ecd4`）。这一环境问题与代码无关，记录在此以免重复排查。
+
+### 仍未验证
+- macOS：CI 矩阵只有 ubuntu 与 windows，macOS 没有跑过。
+- 上面“尚未验证”一节列出的接入模式与真实模型相关项目（不变）。
 
 ## 2026-12-17 · 起步包（v0.1.0，整理前的记录）
 

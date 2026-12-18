@@ -30,7 +30,7 @@
 
 ## 建议任务（按依赖顺序）
 
-- T01 CI 在 GitHub 上跑绿（ubuntu + windows，含 PGlite 集成测试）。
+- T01 ✅ 已完成（2026-12-18）：CI 在 GitHub 上跑绿（ubuntu + windows × Python 3.11/3.12/3.13，含 PGlite 集成测试）。
 - T02 固定 Wardrowbe release/commit，建本地测试实例，保存 OpenAPI；适配真实 `upload_keys`、ItemUpdate 和 type/颜色词表。
 - T03 在真实 PostgreSQL 服务上验证迁移、`wi_importer` 权限、并发修订与备份恢复；演练“单机模式 → 接入模式”的 `db rebuild` 迁移。
 - T04 验证一个真实视觉模型（多图、洗标 OCR），建 30–50 件人工标注集；校准 prompt 和阈值。

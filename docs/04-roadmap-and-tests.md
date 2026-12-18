@@ -75,7 +75,7 @@ ranking_key = S * (0.7 + 0.3 * coverage)
 | 原生 bulk/PATCH、preflight 失败关闭 | httpx mock | 固定版本、认证、multipart、响应结构 |
 | 导入断点、PATCH pending、修订 | fake API/DB 测试 + 真实数据库 | 网络中断、重启 API/DB、真实重复 upload_key |
 | JSON Schema 文件与模型一致 | 单元测试 | — |
-| PGlite 宿主：就绪、落盘持久化、数据目录锁、端口占用、失败信息 | 真实进程测试（Windows） | Linux / macOS 由 CI 覆盖 |
+| PGlite 宿主：就绪、落盘持久化、数据目录锁、端口占用、失败信息 | 真实进程测试（Windows 本机；CI 的 ubuntu + windows） | macOS 未验证 |
 | 迁移：顺序、幂等、失败回滚、模式隔离、替身守卫 | 真实 PostgreSQL（PGlite 19） | 目标版本的 PostgreSQL 服务 |
 | 档案存储：归属、幂等、CAS 修订、级联删除、owner 隔离 | 真实 PostgreSQL（PGlite 19） | 并发修订（嵌入式数据库是单连接） |
 | `sql/queries.sql`、`db catalog` | 真实 PostgreSQL（PGlite 19） | 真实衣橱数据 |
