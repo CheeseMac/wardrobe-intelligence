@@ -17,6 +17,8 @@ row by row. Restore is supported into a new, empty directory, for standalone
 from __future__ import annotations
 
 import json
+import sqlite3
+import tempfile
 import zipfile
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -56,6 +58,25 @@ def _json(payload) -> bytes:
     return (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
 
 
+def _sqlite_snapshot(path: Path) -> bytes:
+    """A consistent copy of a live SQLite database (the job queue)."""
+    with tempfile.NamedTemporaryFile(suffix=".sqlite3", delete=False) as handle:
+        copy_path = Path(handle.name)
+    try:
+        source = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+        try:
+            destination = sqlite3.connect(copy_path)
+            try:
+                source.backup(destination)
+            finally:
+                destination.close()
+        finally:
+            source.close()
+        return copy_path.read_bytes()
+    finally:
+        copy_path.unlink(missing_ok=True)
+
+
 def export_bundle(workspace: Path, config: DatabaseConfig | None = None) -> dict:
     """Collect the bundle as ``{"manifest": ..., "files": {name: bytes}}``."""
     workspace = Path(workspace).resolve()
@@ -78,6 +99,10 @@ def export_bundle(workspace: Path, config: DatabaseConfig | None = None) -> dict
         "owner": identity.standalone_owner if identity else None,
         "workspace_id": identity.workspace_id if identity else None,
     }
+    jobs = workspace / "jobs.sqlite3"
+    if jobs.is_file():
+        # Pending analysis survives the trip; running jobs become pending on open.
+        files["jobs.sqlite3"] = _sqlite_snapshot(jobs)
     files["manifest.json"] = _json(manifest)
     files.update(_database_export(config))
     return {"manifest": manifest, "files": files}
@@ -200,7 +225,13 @@ def _json_lines(path: Path) -> list[dict]:
 
 
 def _restore_database(target: Path, manifest: dict, config: DatabaseConfig | None) -> dict:
-    config = config or DatabaseConfig.for_workspace(target)
+    # Never inherit PGLITE_DATA_DIR / PGLITE_PORT: a restore writes a fresh database
+    # inside the target directory and nothing else.
+    config = config or DatabaseConfig(
+        backend="pglite",
+        pglite_data_dir=(target / "pglite-data").resolve(),
+        pglite_port=0,
+    )
     if not config.standalone:
         raise ValueError("restore writes an embedded database; run with DB_BACKEND=pglite")
     items = _json_lines(target / "db" / "items.jsonl")

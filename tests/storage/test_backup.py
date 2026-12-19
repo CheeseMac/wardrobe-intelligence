@@ -58,3 +58,34 @@ def test_restore_refuses_unsafe_paths(tmp_path):
     with pytest.raises(ValueError, match="unsafe path"):
         backup.restore_bundle(evil, tmp_path / "target")
     assert not (tmp_path / "escape.txt").exists()
+
+
+def test_restore_ignores_pglite_environment(synced_workspace, tmp_path, monkeypatch):
+    workspace, _folder, config = synced_workspace
+    bundle = backup.write_bundle(workspace, tmp_path / "backup.zip", config)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.setenv("PGLITE_DATA_DIR", str(elsewhere))
+    monkeypatch.setenv("PGLITE_PORT", "55999")
+    summary = backup.restore_bundle(bundle, tmp_path / "restored")
+    assert summary["items"] == 1
+    assert (tmp_path / "restored" / "pglite-data" / "PG_VERSION").is_file()
+    assert list(elsewhere.iterdir()) == []  # the environment's directory was never touched
+
+
+def test_backup_carries_pending_jobs(synced_workspace, tmp_path):
+    from wardrobe_intel.jobs import JobQueue
+
+    workspace, folder, config = synced_workspace
+    queue = JobQueue(workspace)
+    queue.enqueue("analyze", folder.name)
+    queue.close()
+
+    bundle = backup.write_bundle(workspace, tmp_path / "backup.zip", config)
+    assert "jobs.sqlite3" in zipfile.ZipFile(bundle).namelist()
+
+    backup.restore_bundle(bundle, tmp_path / "restored")
+    restored = JobQueue(tmp_path / "restored")
+    jobs = restored.list()
+    restored.close()
+    assert len(jobs) == 1 and jobs[0]["kind"] == "analyze" and jobs[0]["status"] == "pending"

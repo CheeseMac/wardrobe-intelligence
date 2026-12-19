@@ -5,12 +5,12 @@
 ## 启动
 
 ```bash
-# 首次使用：准备一个工作区（已有工作区则跳过）
-uv run wardrobe-intel --workspace wardrobe stage ./my-photos
-uv run wardrobe-intel --workspace wardrobe sync --apply
+# 首次使用：准备一个工作区（已有工作区则跳过）。.wardrobe 已被 .gitignore 排除。
+uv run wardrobe-intel --workspace .wardrobe stage ./my-photos
+uv run wardrobe-intel --workspace .wardrobe sync --apply
 
 # 启动界面（默认只监听 127.0.0.1:8765）
-uv run wardrobe-intel --workspace wardrobe web
+uv run wardrobe-intel --workspace .wardrobe web
 ```
 
 启动输出里有访问地址和**访问令牌**（也存在 `<workspace>/web-token`，权限设为仅本人可读）。浏览器打开后输入令牌即可。令牌只用于本机/私有网络内的这一个人。
@@ -28,8 +28,8 @@ WEB_ALLOW_REMOTE=1 uv run wardrobe-intel web --host 0.0.0.0
 | 页面 | 做什么 |
 |---|---|
 | 采集 `/capture` | 一件衣服多张照片（主图 + 背面/细节/成分标/洗标），或相册批量导入（每张一件）；导入后自动进分析队列 |
-| 审核 `/review` | 草稿列表：缩略图、状态、分析任务进度与失败原因 |
-| 审核详情 `/review/<key>` | 照片与字段并排；品类/穿搭位/厚度/颜色/风格；**审美滑杆固定 5 档（0/25/50/75/100）+“不确定”**；保存草稿、批准；补拍证据图；重新分析（只生成待审核的新版本） |
+| 审核 `/review` | 只列出真正待处理的物品（待批准、待同步、新版本待审）；缩略图、状态、任务进度；单件或批量“同步入库” |
+| 审核详情 `/review/<key>` | 照片与字段并排；品类/穿搭位/厚度/颜色/风格；**审美滑杆固定 5 档（0/25/50/75/100）+“不确定”**，模型的连续值（如 63）通过“保留模型原值”原样保留；保存草稿、批准；补拍证据图；重新分析（只生成待审核的新版本）；已批准/已入库的档案在草稿页只读 |
 | 衣橱 `/` | 缩略图网格；按名称、风格、温度、成熟度、硬朗度、贵气度筛选；可含已归档/待洗 |
 | 详情 `/items/<id>` | 批准后的完整档案、派生温区/洗护/收纳、待确认项、修订历史、导出单件 JSON |
 | 任务 `/jobs` | 队列状态；失败的可以手动重试 |
@@ -51,11 +51,17 @@ WEB_ALLOW_REMOTE=1 uv run wardrobe-intel web --host 0.0.0.0
 ## 备份、导出与恢复
 
 ```bash
-uv run wardrobe-intel --workspace wardrobe backup ./wardrobe-backup.zip
+uv run wardrobe-intel --workspace .wardrobe backup ./wardrobe-backup.zip
 uv run wardrobe-intel restore ./wardrobe-backup.zip --to ./wardrobe-restored
 ```
 
-备份包含：`workspace.json`（身份）、全部衣物目录（照片/草稿/批准快照/证据）、数据库里的物品行、当前档案，以及**全部修订历史**。恢复只允许到空目录，且只支持单机（`pglite`）备份；接入模式的衣柜用 `migrate`/`sync` 重新同步到 Wardrowbe。网页的“导出”下载的是同一份包。
+备份包含：`workspace.json`（身份）、全部衣物目录（照片/草稿/批准快照/证据）、数据库里的物品行、当前档案、**全部修订历史**，以及分析队列里尚未完成的任务。恢复只允许到空目录，且只支持单机（`pglite`）备份；恢复使用目标目录自己的新数据库，**不会读取 `PGLITE_DATA_DIR`/`PGLITE_PORT`**。接入模式的衣柜用 `migrate`/`sync` 重新同步到 Wardrowbe。网页的“导出”下载的是同一份包。
+
+## 门槛与写保护
+
+- 所有写操作要求会话内的 CSRF 令牌；单次请求上限 64 MB。
+- 已批准、已入库的档案不能在旧草稿页修改；要做修改请走“新版本”。
+- 页面同步（单件/批量）直接写入数据库，重复点击是幂等的。
 
 ## 安全边界
 

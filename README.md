@@ -188,7 +188,7 @@ wardrobe-intel db query "select name, document #> '{derived,review_flags}' from 
 | `approve-next <id> [--apply]` | 把新版本作为修订批准（保留历史） |
 | `backup <zip>` / `restore <zip> --to <目录>` | 完整备份 / 恢复到空目录 |
 
-全局参数：`--workspace <目录>`（默认 `./workspace`）、`--db-backend {pglite,postgres}`。
+全局参数：`--workspace <目录>`（默认 `./.wardrobe`，该目录已被 `.gitignore` 排除）、`--db-backend {pglite,postgres}`。
 
 ## 项目结构
 

@@ -50,6 +50,12 @@
 {% endif %}
 
 <section class="card row">
+  {% if state.phase == "approved" %}
+    <form method="post" action="{{ url_for('sync_item', item_key=key) }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <button type="submit" class="primary">同步入库</button>
+    </form>
+  {% endif %}
   <a class="button" href="{{ url_for('review', item_key=key, mode='next') }}">补拍 / 重新分析</a>
   <a class="button ghost" href="{{ url_for('item_json', item_id=item_id) }}">导出 JSON</a>
   <a class="button ghost" href="{{ url_for('wardrobe') }}">返回衣橱</a>

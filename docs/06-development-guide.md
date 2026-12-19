@@ -36,7 +36,7 @@ pytest tests/storage                     # 只跑存储层
 ruff check src tests examples            # lint
 ruff format src tests examples           # 格式化
 python -m wardrobe_intel.cli --help      # 不安装入口点也能跑命令行
-python examples/demo_pglite.py --workspace /tmp/wi-demo   # 入库 demo
+python examples/demo_pglite.py --workspace /tmp/wi-demo   # 入库 demo（默认工作区是 .wardrobe，已被忽略）
 ```
 
 开发时想让数据库常驻（方便用 GUI 工具看数据），或直接跑产品界面：

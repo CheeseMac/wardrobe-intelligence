@@ -40,7 +40,7 @@ from wardrobe_intel.workflow import (
     sync,
 )
 
-WORKSPACE_DEFAULT = Path("workspace")
+WORKSPACE_DEFAULT = Path(".wardrobe")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -55,7 +55,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--workspace",
         type=Path,
         default=WORKSPACE_DEFAULT,
-        help="private workspace directory holding staged items (default: ./workspace)",
+        help=(
+            "private workspace directory holding staged items (default: ./.wardrobe, "
+            "already excluded by .gitignore)"
+        ),
     )
     parser.add_argument(
         "--db-backend",

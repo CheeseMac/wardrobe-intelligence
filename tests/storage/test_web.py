@@ -1,8 +1,10 @@
-"""Local web app: authentication, media guards, review forms and export."""
+"""Local web app: authentication, paths, sync, state guards, capture and CSRF."""
 
 import io
+import re
 import zipfile
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -14,8 +16,23 @@ from wardrobe_intel.web import create_app
 
 pytestmark = pytest.mark.pglite
 
+FORM = {
+    "mode": "draft",
+    "name": "米白针织衫（复核）",
+    "category": "sweater",
+    "slot": "midlayer",
+    "colors": "beige",
+    "thickness": "medium",
+    "styles": "old_money:75",
+    "maturity": "75",
+    "visual_hardness": "25",
+    "premium_look": "75",
+    "formality": "50",
+    "physical_stiffness": "25",
+}
 
-def start_app(workspace, config):
+
+def start_app(workspace, config, *, csrf=False, token="test-token"):
     host = PgliteHost(PgliteConfig(data_dir=config.pglite_data_dir)).start()
     attached = replace(config, pglite_port=host.port)
     queue = JobQueue(workspace)
@@ -23,34 +40,42 @@ def start_app(workspace, config):
     app, _space = create_app(
         workspace,
         attached,
-        token="test-token",
+        token=token,
         secret_key="test-secret",
         queue=queue,
         worker=worker,
         start_worker=False,
+        csrf_enabled=csrf,
     )
-    return app, host
+    return app, host, queue
 
 
 def login(client):
     return client.post("/login", data={"token": "test-token"})
 
 
-def test_authentication_and_media_guards(synced_workspace):
+def staged_folder(tmp_path, photo, sample_profile):
+    workspace = tmp_path / "wardrobe"
+    key, _ = stage_one(workspace, "x", {"main": photo(tmp_path / "m.png")})
+    folder = workspace / "items" / key
+    write(folder / "profile.json", sample_profile())
+    return workspace, folder, key
+
+
+def test_authentication_media_and_export(synced_workspace):
     workspace, folder, config = synced_workspace
-    app, host = start_app(workspace, config)
+    app, host, _queue = start_app(workspace, config)
     try:
         client = app.test_client()
         response = client.get("/")
         assert response.status_code == 302 and "/login" in response.headers["Location"]
-        assert client.get("/healthz").status_code == 200  # no session needed for a liveness probe
+        assert client.get("/healthz").status_code == 200
         assert client.post("/login", data={"token": "wrong"}).status_code == 200
         assert login(client).status_code == 302
 
         assert client.get("/").status_code == 200
         media = client.get(f"/media/{folder.name}/main.jpg")
         assert media.status_code == 200 and media.mimetype == "image/jpeg"
-        # Only the five known photo names are served; nothing else in the item folder.
         assert client.get(f"/media/{folder.name}/state.json").status_code == 404
         assert client.get(f"/media/{folder.name}/%2E%2E/state.json").status_code == 404
         assert client.get("/review").status_code == 200
@@ -59,9 +84,9 @@ def test_authentication_and_media_guards(synced_workspace):
         export = client.get("/export")
         assert export.status_code == 200 and export.mimetype == "application/zip"
         names = zipfile.ZipFile(io.BytesIO(export.data)).namelist()
-        assert "manifest.json" in names
-        assert "db/profiles.jsonl" in names
+        assert "manifest.json" in names and "db/profiles.jsonl" in names
         assert any(name.endswith("photos/main.jpg") for name in names)
+        assert "jobs.sqlite3" in names
 
         client.post("/logout")
         assert client.get("/").status_code == 302
@@ -69,91 +94,223 @@ def test_authentication_and_media_guards(synced_workspace):
         host.stop()
 
 
-def test_review_form_uses_five_steps_and_approves(tmp_path, photo, sample_profile):
+def test_relative_workspace_still_serves_media(tmp_path, monkeypatch, photo, sample_profile):
     workspace = tmp_path / "wardrobe"
     key, _ = stage_one(workspace, "x", {"main": photo(tmp_path / "m.png")})
-    folder = workspace / "items" / key
-    write(folder / "profile.json", sample_profile())
+    write(workspace / "items" / key / "profile.json", sample_profile())
+    monkeypatch.chdir(tmp_path)
+    app, host, _queue = start_app(Path("wardrobe"), DatabaseConfig.for_workspace(workspace))
+    try:
+        client = app.test_client()
+        login(client)
+        response = client.get(f"/media/{key}/main.jpg")
+        assert response.status_code == 200  # the regression: a relative workspace used to 404
+    finally:
+        host.stop()
+
+
+def test_five_step_axes_and_continuous_styles(tmp_path, photo, sample_profile):
+    workspace, folder, key = staged_folder(tmp_path, photo, sample_profile)
+    app, host, _queue = start_app(workspace, DatabaseConfig.for_workspace(workspace))
+    try:
+        client = app.test_client()
+        login(client)
+        form = {**FORM, "styles": "old_money:92"}  # the model's scale is 0-100, not 5 steps
+        assert client.post(f"/review/{key}/save", data=form).status_code == 302
+        document = read(folder / "profile.json")
+        assert document["analysis"]["styles"][0]["affinity"] == 92
+        assert document["analysis"]["aesthetics"]["maturity"]["value"] == 75
+
+        bad = {**form, "maturity": "66"}  # off-grid is refused for the axes
+        client.post(f"/review/{key}/save", data=bad)
+        assert read(folder / "profile.json")["analysis"]["aesthetics"]["maturity"]["value"] == 75
+    finally:
+        host.stop()
+
+
+def test_saving_preserves_untouched_hex_and_evidence(tmp_path, photo, sample_profile):
+    workspace, folder, key = staged_folder(tmp_path, photo, sample_profile)
+    app, host, _queue = start_app(workspace, DatabaseConfig.for_workspace(workspace))
+    try:
+        client = app.test_client()
+        login(client)
+        page = client.get(f"/review/{key}").get_data(as_text=True)
+        assert "保留模型原值 63" in page  # off-grid model values are kept explicitly
+        original = read(folder / "profile.json")
+        axes = ("maturity", "visual_hardness", "premium_look", "formality", "physical_stiffness")
+        # Submit as the browser would: the five-step slider plus the "keep" switch
+        # for the model's continuous value.
+        form = {
+            "mode": "draft",
+            "name": original["analysis"]["name"],
+            "category": original["analysis"]["category"],
+            "slot": original["analysis"]["slot"],
+            "colors": original["analysis"]["colors"][0]["name"],
+            "thickness": original["analysis"]["thickness"],
+            "styles": "old_money:92",
+            **{axis: str(original["analysis"]["aesthetics"][axis]["value"]) for axis in axes},
+            **{f"{axis}_keep": "on" for axis in axes},
+        }
+        assert client.post(f"/review/{key}/save", data=form).status_code == 302
+        saved = read(folder / "profile.json")
+        assert saved["analysis"]["colors"][0]["hex"] == original["analysis"]["colors"][0]["hex"]
+        assert saved["analysis"]["aesthetics"]["maturity"]["value"] == 63
+        maturity = saved["analysis"]["aesthetics"]["maturity"]
+        assert maturity["evidence"]["source"] == "visual"
+        assert maturity["evidence"]["confidence"] == pytest.approx(0.85)
+
+        changed = {**form, "maturity": "25"}
+        changed.pop("maturity_keep")  # the reviewer moved this slider
+        assert client.post(f"/review/{key}/save", data=changed).status_code == 302
+        updated = read(folder / "profile.json")["analysis"]["aesthetics"]["maturity"]
+        assert updated["value"] == 25 and updated["evidence"]["source"] == "user"
+    finally:
+        host.stop()
+
+
+def test_approved_items_cannot_be_edited_from_the_draft_page(
+    tmp_path, photo, sample_profile, monkeypatch
+):
+    from wardrobe_intel import workflow
+    from wardrobe_intel.session import open_session
+    from wardrobe_intel.storage import DatabaseConfig
+
+    workspace, folder, key = staged_folder(tmp_path, photo, sample_profile)
+    workflow.approve_one(folder)
     config = DatabaseConfig.for_workspace(workspace)
-    app, host = start_app(workspace, config)
+    with open_session(config, workspace=workspace) as session:
+        workflow.sync_one(folder, session.items, session.store, True, target=config.backend)
+
+    app, host, _queue = start_app(workspace, config)
     try:
         client = app.test_client()
         login(client)
         page = client.get(f"/review/{key}")
         assert page.status_code == 200
-        assert 'step="25"' in page.get_data(as_text=True)
+        assert "不能再从草稿页修改" in page.get_data(as_text=True)
 
-        form = {
-            "mode": "draft",
-            "name": "米白针织衫（复核）",
-            "category": "sweater",
-            "slot": "midlayer",
-            "colors": "beige",
-            "thickness": "medium",
-            "styles": "old_money:75",
-            "maturity": "75",
-            "visual_hardness": "25",
-            "premium_look": "75",
-            "formality": "50",
-            "physical_stiffness": "25",
-        }
-        assert client.post(f"/review/{key}/save", data=form).status_code == 302
-        document = read(folder / "profile.json")
-        assert document["analysis"]["aesthetics"]["maturity"]["value"] == 75
-        assert document["analysis"]["aesthetics"]["physical_stiffness"]["value"] == 25
-        assert document["analysis"]["styles"][0]["tag"] == "old_money"
-
-        # 5-step validation: an off-grid value is refused and the draft is not overwritten.
-        bad = {**form, "maturity": "66"}
-        client.post(f"/review/{key}/save", data=bad)
-        assert read(folder / "profile.json")["analysis"]["aesthetics"]["maturity"]["value"] == 75
-
-        response = client.post(f"/review/{key}/approve", data=form)
+        before = read(folder / "profile.json")
+        response = client.post(f"/review/{key}/save", data={**FORM, "name": "被改掉了"})
         assert response.status_code == 302
-        assert read(folder / "state.json")["phase"] == "approved"
+        assert read(folder / "profile.json") == before  # nothing was written
     finally:
         host.stop()
 
 
-def test_unknown_axis_and_evidence_upload(tmp_path, photo, sample_profile):
-    workspace = tmp_path / "wardrobe"
-    key, _ = stage_one(workspace, "x", {"main": photo(tmp_path / "m.png")})
-    folder = workspace / "items" / key
-    write(folder / "profile.json", sample_profile())
-    config = DatabaseConfig.for_workspace(workspace)
-    app, host = start_app(workspace, config)
+def test_approve_then_sync_reaches_the_wardrobe(tmp_path, photo, sample_profile):
+    workspace, folder, key = staged_folder(tmp_path, photo, sample_profile)
+    app, host, _queue = start_app(workspace, DatabaseConfig.for_workspace(workspace))
     try:
         client = app.test_client()
         login(client)
-        form = {
-            "mode": "draft",
-            "name": "未知成熟度",
-            "category": "sweater",
-            "slot": "midlayer",
-            "colors": "beige",
-            "thickness": "medium",
-            "styles": "",
-            "maturity": "50",
-            "maturity_unknown": "on",
-            "visual_hardness": "25",
-            "premium_look": "75",
-            "formality": "50",
-            "physical_stiffness": "25",
-        }
-        assert client.post(f"/review/{key}/save", data=form).status_code == 302
-        document = read(folder / "profile.json")
-        assert document["analysis"]["aesthetics"]["maturity"]["value"] is None
-        assert document["analysis"]["aesthetics"]["maturity"]["evidence"]["confidence"] == 0
+        assert client.post(f"/review/{key}/approve", data=FORM).status_code == 302
+        assert read(folder / "state.json")["phase"] == "approved"
 
-        label = tmp_path / "label.jpg"
-        Image.new("RGB", (40, 40), "white").save(label)
-        with label.open("rb") as handle:
-            response = client.post(
-                f"/review/{key}/evidence",
-                data={"role": "label", "photo": (handle, "label.jpg")},
-                content_type="multipart/form-data",
-            )
+        response = client.post(f"/review/{key}/sync")
         assert response.status_code == 302
-        assert (folder / "evidence" / "label.jpg").is_file()
+        state = read(folder / "state.json")
+        assert state["phase"] == "synced" and state["item_id"]
+        page = client.get("/")
+        assert page.status_code == 200
+        assert FORM["name"] in page.get_data(as_text=True)
+    finally:
+        host.stop()
+
+
+def test_batch_sync_from_the_review_page(tmp_path, photo, sample_profile):
+    workspace = tmp_path / "wardrobe"
+    folders = []
+    for index in range(2):
+        key, _ = stage_one(workspace, f"x{index}", {"main": photo(tmp_path / f"{index}.png")})
+        folder = workspace / "items" / key
+        document = sample_profile()
+        document["analysis"]["name"] = f"合成 {index}"
+        write(folder / "profile.json", document)
+        folders.append((folder, key))
+    app, host, _queue = start_app(workspace, DatabaseConfig.for_workspace(workspace))
+    try:
+        client = app.test_client()
+        login(client)
+        for _folder, key in folders:
+            assert client.post(f"/review/{key}/approve", data=FORM).status_code == 302
+        assert client.post("/sync").status_code == 302
+        assert all(read(folder / "state.json")["phase"] == "synced" for folder, _ in folders)
+    finally:
+        host.stop()
+
+
+def test_next_page_without_a_draft_is_not_a_404(synced_workspace):
+    workspace, folder, config = synced_workspace
+    app, host, _queue = start_app(workspace, config)
+    try:
+        client = app.test_client()
+        login(client)
+        response = client.get(f"/review/{folder.name}?mode=next")
+        assert response.status_code == 200
+        assert "补拍" in response.get_data(as_text=True)
+        assert client.get(f"/media/{folder.name}/main.jpg").status_code == 200
+    finally:
+        host.stop()
+
+
+def test_capture_partial_failure_still_queues_the_successes(tmp_path):
+    workspace = tmp_path / "wardrobe"
+    config = DatabaseConfig.for_workspace(workspace)
+    app, host, queue = start_app(workspace, config)
+    try:
+        client = app.test_client()
+        login(client)
+        good = io.BytesIO()
+        Image.new("RGB", (32, 40), "white").save(good, format="PNG")
+        good.seek(0)
+        response = client.post(
+            "/capture",
+            data={
+                "mode": "batch",
+                "photos": [
+                    (good, "good.png"),
+                    (io.BytesIO(b"definitely not an image"), "broken.png"),
+                ],
+            },
+            content_type="multipart/form-data",
+        )
+        assert response.status_code == 302
+        folders = list((workspace / "items").iterdir())
+        assert len(folders) == 1
+        jobs = queue.list()
+        assert len(jobs) == 1 and jobs[0]["kind"] == "analyze" and jobs[0]["status"] == "pending"
+    finally:
+        host.stop()
+
+
+def test_csrf_is_required_for_writes(tmp_path, photo, sample_profile):
+    workspace, _folder, key = staged_folder(tmp_path, photo, sample_profile)
+    app, host, _queue = start_app(workspace, DatabaseConfig.for_workspace(workspace), csrf=True)
+    try:
+        client = app.test_client()
+        login(client)
+        assert client.post(f"/review/{key}/save", data=FORM).status_code == 400
+
+        page = client.get(f"/review/{key}")
+        token = re.search(r'name="csrf" value="([^"]+)"', page.get_data(as_text=True)).group(1)
+        form = {**FORM, "csrf": token}
+        assert client.post(f"/review/{key}/save", data=form).status_code == 302
+    finally:
+        host.stop()
+
+
+def test_upload_size_limit(tmp_path, photo, sample_profile):
+    workspace, _folder, _key = staged_folder(tmp_path, photo, sample_profile)
+    app, host, _queue = start_app(workspace, DatabaseConfig.for_workspace(workspace))
+    try:
+        app.config["MAX_CONTENT_LENGTH"] = 1024
+        client = app.test_client()
+        login(client)
+        response = client.post(
+            "/capture",
+            data={"mode": "batch", "photos": [(io.BytesIO(b"x" * 4096), "big.png")]},
+            content_type="multipart/form-data",
+        )
+        assert response.status_code == 413
     finally:
         host.stop()

@@ -24,12 +24,19 @@ node_modules/
 # Private data: never commit real wardrobe data
 #   workspace/  = staged photos, drafts, approved snapshots, raw model output
 #   */pglite-data/ = the embedded PostgreSQL database of a workspace
+# Default and recommended private workspaces (photos, profiles, web token, DB)
+.wardrobe/
+wardrobe/
+*-wardrobe/
 workspace/
 workspaces/
 *-workspace/
 demo-workspace/
+wardrobe-backup-*.zip
+*-backup-*.zip
 pglite-data/
 inbox/
+backups/
 review*.csv
 
 *.db
