@@ -21,7 +21,7 @@
 | 新增测试 | Web 3（单用户密码登录与令牌备用、`/wardrobe` 前缀下链接/静态/媒体/登录跳转、未生成草稿页）、CLI 2（`web-user set/status/clear`、短密码拒绝）；`test_from_env` 改为断言新的中文报错 |
 | 目标服务器 Python 3.14 依赖探测 | `/usr/bin/python3` 3.14.4：flask 3.1.3、pydantic 2.14.4、Pillow 13.0.0、psycopg 3.3.11、waitress 3.0.2 均有 cp314 wheel，清华源 12.6 秒装完 |
 | 服务器预演与非 root 环境 | 见 `F:/ZCodeProject/wardrobe-intel-deploy/README.md`（部署至 test_server_sz：https://jenor-ai.com/wardrobe/） |
-| CI | 本提交推送后由 GitHub Actions 在 ubuntu/windows × Python 3.11/3.12/3.13 执行，结果以 Actions 为准 |
+| CI（[51340302802](https://github.com/CheeseMac/wardrobe-intelligence/actions/runs/51340302802)，提交 `ae2e7a1`） | 6 个测试任务（ubuntu/windows × 3.11/3.12/3.13）全部通过；依赖审计任务（`continue-on-error`）报上游新公告 Pillow `GHSA-rr9w-vmjp-9cg9`（ImageMath 整除/取模，影响 ≤13.0.0，暂无修复版本；本项目不用 `PIL.ImageMath`），非本提交引入 |
 
 ### 尚未验收
 
