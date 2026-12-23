@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}等待分析{% endblock %}
+{% block content %}
+<h1>还没有可审核的草稿 <span class="muted small">{{ key[:10] }} · {{ state.phase }}</span></h1>
+
+{% if photo_names %}
+<section class="photos">
+  {% for name in photo_names %}
+    <figure><img src="{{ url_for('media', item_key=key, name=name) }}" alt="{{ name }}"><figcaption>{{ name[:-4] }}</figcaption></figure>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if job %}
+  <p class="flash ok">分析任务 {{ job.status }}（第 {{ job.attempts }} 次）。完成后刷新此页即可审核草稿。</p>
+  {% if job.error %}<p class="flash error">{{ job.error }}</p>{% endif %}
+{% else %}
+  <p class="muted">这件衣物的草稿还没有生成：分析任务没有在队列里。</p>
+{% endif %}
+
+{% set failed = jobs_for_item|selectattr("status", "equalto", "failed")|list %}
+{% if failed %}
+  <section class="card">
+    <h2>最近一次分析失败</h2>
+    <p class="error small">{{ failed[0].error }}</p>
+    <p class="muted small">共失败 {{ failed|length }} 次。常见原因：视觉模型未配置（AI_BASE_URL / AI_VISION_MODEL / AI_API_KEY）或模型服务不可用。</p>
+  </section>
+{% endif %}
+
+<section class="card row">
+  <form method="post" action="{{ url_for('analyze_now', item_key=key) }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button type="submit" class="primary">重新分析</button>
+  </form>
+  <a class="button ghost" href="{{ url_for('jobs') }}">查看任务</a>
+  <a class="button ghost" href="{{ url_for('review_list') }}">返回待处理</a>
+</section>
+{% endblock %}

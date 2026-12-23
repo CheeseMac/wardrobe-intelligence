@@ -8,6 +8,7 @@ without leaking credentials, URLs or DSNs (see ``workflow.info_error``).
 from __future__ import annotations
 
 import argparse
+import getpass
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -133,6 +134,18 @@ def build_parser() -> argparse.ArgumentParser:
     item = commands.add_parser("web", help="serve the local wardrobe web app")
     item.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
     item.add_argument("--port", type=int, default=8765)
+
+    web_user = commands.add_parser("web-user", help="manage the single web login")
+    user_commands = web_user.add_subparsers(dest="user_cmd", required=True)
+    item = user_commands.add_parser("set", help="set (or replace) the login username and password")
+    item.add_argument("username")
+    item.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="read the password from the first line of stdin (for scripts)",
+    )
+    user_commands.add_parser("status", help="show whether a web login is configured")
+    user_commands.add_parser("clear", help="remove the web login (token login keeps working)")
 
     item = commands.add_parser("backup", help="write a full backup bundle (zip)")
     item.add_argument("output", type=Path)
@@ -300,6 +313,45 @@ def _run_db(args: argparse.Namespace, workspace: Path, config: DatabaseConfig) -
     raise AssertionError(f"unhandled db command {command}")
 
 
+def _run_web_user(args: argparse.Namespace, workspace: Path) -> int:
+    from wardrobe_intel.web import auth
+
+    if args.user_cmd == "status":
+        configured = auth.load_auth(workspace)
+        if configured:
+            print(
+                f"web 用户：{configured['username']}（已设置密码，更新于"
+                f" {configured.get('updated_at', '未知')}；文件 {auth.auth_path(workspace)}）"
+            )
+        else:
+            print(f"未设置 web 用户：登录只能使用访问令牌（{workspace / 'web-token'}）。")
+        return 0
+    if args.user_cmd == "clear":
+        removed = auth.clear_user(workspace)
+        print(
+            "已移除 web 登录；现在未设置密码登录，访问令牌仍然有效。"
+            if removed
+            else "本来就没有设置 web 登录。"
+        )
+        return 0
+    if args.user_cmd == "set":
+        try:
+            if args.password_stdin:
+                password = sys.stdin.readline().rstrip("\r\n")
+            else:
+                password = getpass.getpass(f"为 {args.username} 设置登录密码（至少 8 位）: ")
+                if getpass.getpass("再输入一次: ") != password:
+                    print("ERROR: 两次输入的密码不一致", file=sys.stderr)
+                    return 1
+            auth.set_user(workspace, args.username, password)
+        except auth.AuthError as error:
+            print("ERROR:", error, file=sys.stderr)
+            return 1
+        print(f"已设置 web 用户 {args.username}；密码哈希保存在 {auth.auth_path(workspace)}")
+        return 0
+    raise AssertionError(f"unhandled web-user command {args.user_cmd}")
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     args = build_parser().parse_args(argv)
@@ -309,6 +361,8 @@ def main(argv: list[str] | None = None) -> int:
 
         run_web(workspace, host=args.host, port=args.port)
         return 0
+    if args.cmd == "web-user":
+        return _run_web_user(args, workspace)
     try:
         config = _config(args, workspace)
         if args.cmd == "db":

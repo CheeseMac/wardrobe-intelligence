@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wardrobe-intelligence"
-version = "0.4.1"
+version = "0.4.2"
 description = "Review-first wardrobe intelligence: garment photo intake, evidence-backed profiles, care/temperature rules and a queryable wardrobe database (PGlite for development, PostgreSQL/Wardrowbe in production)."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -42,6 +42,7 @@ dependencies = [
     "python-dotenv>=1,<2",
     "psycopg[binary]>=3.2,<4",
     "flask>=3,<4",
+    "waitress>=3,<4",
 ]
 
 [project.optional-dependencies]

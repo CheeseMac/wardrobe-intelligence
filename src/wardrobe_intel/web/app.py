@@ -1,11 +1,13 @@
-"""Local web application: mobile capture, review, wardrobe browser and jobs.
+"""Web application: mobile capture, review, wardrobe browser and jobs.
 
 One process serves one workspace over loopback by default. Access requires the
-token stored in ``<workspace>/web-token`` (printed by the serve command); the
-session cookie is signed with ``<workspace>/web-secret``. Every mutating form
-carries a CSRF token, uploads are size-limited, there is no SQL endpoint, no
-public database port and no media route without a session: the embedded
-database is a single-user development database, not a server.
+single username/password login in ``<workspace>/web-auth.json`` (set with
+``wardrobe-intel web-user set <name>``) or the token stored in
+``<workspace>/web-token`` (printed by the serve command); the session cookie is
+signed with ``<workspace>/web-secret``. Behind a reverse proxy path prefix the
+app honours ``X-Forwarded-Prefix`` so every URL keeps the prefix. Every
+mutating form carries a CSRF token, uploads are size-limited, there is no SQL
+endpoint, no public database port and no media route without a session.
 """
 
 from __future__ import annotations
@@ -15,8 +17,10 @@ import contextlib
 import hmac
 import io
 import json
+import os
 import re
 import secrets
+import time
 import zipfile
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -34,6 +38,7 @@ from flask import (
     url_for,
 )
 from werkzeug.exceptions import HTTPException, NotFound
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from wardrobe_intel import backup, workflow
 from wardrobe_intel.jobs import JobQueue, JobWorker
@@ -41,6 +46,8 @@ from wardrobe_intel.models import CATEGORY_SLOTS, Profile
 from wardrobe_intel.session import open_session
 from wardrobe_intel.staging import discover_entry, read, records, stage_one, write
 from wardrobe_intel.storage import DatabaseConfig, PgliteConfig, PgliteHost, served_port
+
+from . import auth as web_auth
 
 AXES = ("maturity", "visual_hardness", "premium_look", "formality", "physical_stiffness")
 AXIS_LABELS = {
@@ -267,6 +274,9 @@ def create_app(
         config = replace(config, pglite_port=db_host.port)
     space = Workspace(workspace_path, config)
     app = Flask(__name__)
+    # A distinct cookie name keeps this app's session apart from other apps on
+    # the same origin when it is mounted under a path prefix.
+    app.config["SESSION_COOKIE_NAME"] = "wardrobe_session"
     app.secret_key = secret_key or _load_or_create_secret(
         workspace_path / "web-secret", lambda: secrets.token_urlsafe(32)
     )
@@ -281,6 +291,10 @@ def create_app(
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config["SESSION_COOKIE_HTTPONLY"] = True
+    if os.environ.get("WEB_COOKIE_SECURE", "").strip().lower() in {"1", "true", "yes"}:
+        app.config["SESSION_COOKIE_SECURE"] = True
+    # Behind nginx with a path prefix (X-Forwarded-Prefix); a no-op locally.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_prefix=1)
     if start_worker:
         app.config["WORKER"].start()
 
@@ -303,14 +317,18 @@ def create_app(
         if request.endpoint in {"login", "static", "healthz"}:
             return None
         if not session.get("authenticated"):
-            return redirect(url_for("login", next=request.path))
+            # Keep the path prefix (when mounted under one) in the next target.
+            target = request.root_path + request.path
+            if request.query_string:
+                target += "?" + request.query_string.decode("utf-8", "replace")
+            return redirect(url_for("login", next=target))
         return None
 
     @app.before_request
     def csrf_guard():
         if not app.config["CSRF_ENABLED"] or request.method != "POST":
             return
-        if request.endpoint == "login":  # token login itself is the credential
+        if request.endpoint == "login":  # the login form itself is the credential
             return
         sent = request.form.get("csrf") or request.headers.get("X-CSRF-Token")
         if not sent or not hmac.compare_digest(sent, session.get("csrf", "")):
@@ -325,19 +343,49 @@ def create_app(
         ), 413
 
     # -- authentication ------------------------------------------------------
+    def _next_target() -> str:
+        """The ``next`` target when it stays inside this app, else the wardrobe."""
+        target = request.args.get("next") or ""
+        root = request.root_path
+        if (
+            target.startswith("/")
+            and not target.startswith("//")
+            and "\\" not in target
+            and (not root or target == root or target.startswith(root + "/"))
+        ):
+            return target
+        return url_for("wardrobe")
+
+    def _login_success(identity: str):
+        session.clear()
+        session["authenticated"] = True
+        session["identity"] = identity
+        session["csrf"] = secrets.token_urlsafe(24)
+        return redirect(_next_target())
+
     @app.route("/login", methods=["GET", "POST"])
     def login():
         if request.method == "POST":
-            given = request.form.get("token", "")
-            if hmac.compare_digest(given, app.config["TOKEN"]):
-                session.clear()
-                session["authenticated"] = True
-                session["csrf"] = secrets.token_urlsafe(24)
-                return redirect(request.args.get("next") or url_for("wardrobe"))
-            flash(
-                "令牌不正确。令牌在启动命令的输出里，也保存在工作区的 web-token 文件中。", "error"
-            )
-        return render_template("login.html", jobs=app.config["QUEUE"].counts())
+            if "username" in request.form or "password" in request.form:
+                username = (request.form.get("username") or "").strip()
+                password = request.form.get("password") or ""
+                matched = web_auth.check_login(workspace_path, username, password)
+                if matched:
+                    return _login_success(matched)
+                time.sleep(0.5)  # slow down password guessing
+                flash("用户名或密码不正确。", "error")
+            else:
+                given = request.form.get("token", "")
+                if hmac.compare_digest(given, app.config["TOKEN"]):
+                    return _login_success("token")
+                flash(
+                    "令牌不正确。令牌在启动命令的输出里，也保存在工作区的 web-token 文件中。",
+                    "error",
+                )
+        auth_configured = web_auth.load_auth(workspace_path) is not None
+        return render_template(
+            "login.html", jobs=app.config["QUEUE"].counts(), auth_configured=auth_configured
+        )
 
     @app.post("/logout")
     def logout():
@@ -470,6 +518,20 @@ def create_app(
                         jobs_for_item=app.config["QUEUE"].for_item(folder.name),
                     ),
                 )
+            if mode == "draft" and state["phase"] in EDITABLE_PHASES:
+                # The photo is staged but no draft exists yet: the analysis job
+                # is queued/running, failed, or was never run. Show why instead
+                # of a bare 404, with a way to queue it again.
+                return render_template(
+                    "review_empty.html",
+                    **ctx(
+                        key=folder.name,
+                        state=state,
+                        photo_names=_photo_names(folder),
+                        job=app.config["QUEUE"].pending_for(folder.name),
+                        jobs_for_item=app.config["QUEUE"].for_item(folder.name),
+                    ),
+                )
             abort(404)
         document = read(draft_path)
         try:
@@ -501,6 +563,17 @@ def create_app(
                 jobs_for_item=app.config["QUEUE"].for_item(folder.name),
             ),
         )
+
+    @app.post("/review/<item_key>/analyze")
+    def analyze_now(item_key: str):
+        folder = space.folder(item_key)
+        state = space.state(folder)
+        if state["phase"] not in EDITABLE_PHASES:
+            flash("已批准或已入库的档案请用“重新分析”生成新版本。", "error")
+            return redirect(url_for("review", item_key=item_key))
+        app.config["QUEUE"].enqueue("analyze", folder.name)
+        flash("已加入分析队列。", "ok")
+        return redirect(url_for("review", item_key=item_key))
 
     @app.post("/review/<item_key>/save")
     def save_draft(item_key: str):
@@ -793,23 +866,28 @@ def _int(value: str | None):
 
 
 def run(workspace_path: Path, *, host: str = "127.0.0.1", port: int = 8765) -> None:
-    """Serve the app; non-loopback binds need ``WEB_ALLOW_REMOTE=1``."""
-    import os
-
+    """Serve the app with Waitress; non-loopback binds need ``WEB_ALLOW_REMOTE=1``."""
     if host not in {"127.0.0.1", "localhost", "::1"} and os.environ.get("WEB_ALLOW_REMOTE") != "1":
         raise SystemExit(
             "Refusing to bind a non-loopback address without WEB_ALLOW_REMOTE=1. "
             "Use a private network (Tailscale, WireGuard, SSH tunnel) and the token login."
         )
     app, space = create_app(workspace_path)
+    login = web_auth.load_auth(space.path)
     print(f"Workspace : {space.path}")
     print(f"Backend   : {space.config.backend}")
     print(f"Open      : http://{host}:{port}/")
-    print(f"Token     : {app.config['TOKEN']}  (also in {space.path / 'web-token'})")
+    if login:
+        print(f"Login     : user {login['username']} (password hash in {web_auth.AUTH_FILE})")
+    else:
+        print(f"Token     : {app.config['TOKEN']}  (also in {space.path / 'web-token'})")
     if app.config["DB_HOST"] is not None:
         print(
             "Database  : embedded, served by this process. Other commands may attach "
             f"with PGLITE_PORT={space.config.pglite_port}"
         )
     print("Press Ctrl+C to stop.")
-    app.run(host=host, port=port, debug=False, use_reloader=False)
+    from waitress import serve
+
+    threads = int(os.environ.get("WEB_THREADS", "4") or 4)
+    serve(app, host=host, port=port, threads=threads)

@@ -2,12 +2,31 @@
 {% block title %}登录{% endblock %}
 {% block content %}
 <section class="card narrow">
-  <h1>输入访问令牌</h1>
-  <p class="muted">令牌在启动 <code>wardrobe-intel web</code> 时打印，也存在工作区的 <code>web-token</code> 文件里。</p>
-  <form method="post">
-    <label for="token">令牌</label>
-    <input id="token" name="token" type="password" autocomplete="current-password" required autofocus>
-    <button type="submit">进入</button>
-  </form>
+  {% if auth_configured %}
+    <h1>登录</h1>
+    <form method="post">
+      <label for="username">用户名</label>
+      <input id="username" name="username" autocomplete="username" required autofocus>
+      <label for="password">密码</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">进入</button>
+    </form>
+    <details>
+      <summary class="muted">使用访问令牌登录</summary>
+      <form method="post">
+        <label for="token">令牌</label>
+        <input id="token" name="token" type="password" autocomplete="off" required>
+        <button type="submit">用令牌进入</button>
+      </form>
+    </details>
+  {% else %}
+    <h1>输入访问令牌</h1>
+    <p class="muted">令牌在启动 <code>wardrobe-intel web</code> 时打印，也存在工作区的 <code>web-token</code> 文件里。</p>
+    <form method="post">
+      <label for="token">令牌</label>
+      <input id="token" name="token" type="password" autocomplete="current-password" required autofocus>
+      <button type="submit">进入</button>
+    </form>
+  {% endif %}
 </section>
 {% endblock %}

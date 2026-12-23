@@ -41,10 +41,17 @@ class VisionClient:
 
     @classmethod
     def from_env(cls):
+        base_url = os.environ.get("AI_BASE_URL", "").strip()
+        model = os.environ.get("AI_VISION_MODEL", "").strip()
+        if not base_url or not model:
+            raise ValueError(
+                "视觉模型未配置：需要环境变量 AI_BASE_URL 与 AI_VISION_MODEL"
+                "（密钥放 AI_API_KEY；远程服务还需 ALLOW_REMOTE_VISION=true）"
+            )
         return cls(
-            os.environ["AI_BASE_URL"],
+            base_url,
             os.getenv("AI_API_KEY", ""),
-            os.environ["AI_VISION_MODEL"],
+            model,
             allow_remote=os.getenv("ALLOW_REMOTE_VISION", "false").lower() == "true",
             json_mode=os.getenv("AI_JSON_MODE", "false").lower() == "true",
         )

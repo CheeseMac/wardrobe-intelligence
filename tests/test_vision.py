@@ -121,5 +121,9 @@ def test_from_env(monkeypatch, sample_profile):
     assert (client.model, client.json_mode) == ("mock", False)
     client.close()
     monkeypatch.delenv("AI_BASE_URL")
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match="视觉模型未配置"):
+        VisionClient.from_env()
+    monkeypatch.setenv("AI_BASE_URL", "http://localhost:11434/v1")
+    monkeypatch.delenv("AI_VISION_MODEL")
+    with pytest.raises(ValueError, match="AI_VISION_MODEL"):
         VisionClient.from_env()

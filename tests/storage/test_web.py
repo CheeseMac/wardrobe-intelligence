@@ -314,3 +314,92 @@ def test_upload_size_limit(tmp_path, photo, sample_profile):
         assert response.status_code == 413
     finally:
         host.stop()
+
+
+def test_single_user_password_login(tmp_path, photo, sample_profile):
+    from wardrobe_intel.web import auth as web_auth
+
+    workspace, _folder, _key = staged_folder(tmp_path, photo, sample_profile)
+    web_auth.set_user(workspace, "msh", "correct horse battery")
+    stored = (workspace / "web-auth.json").read_text(encoding="utf-8")
+    assert "correct horse battery" not in stored and '"username": "msh"' in stored
+    app, host, _queue = start_app(workspace, DatabaseConfig.for_workspace(workspace))
+    try:
+        client = app.test_client()
+        page = client.get("/login").get_data(as_text=True)
+        assert "用户名" in page and "密码" in page
+
+        bad = client.post("/login", data={"username": "msh", "password": "wrong password"})
+        assert bad.status_code == 200 and "用户名或密码不正确" in bad.get_data(as_text=True)
+        wrong_user = client.post(
+            "/login", data={"username": "other", "password": "correct horse battery"}
+        )
+        assert wrong_user.status_code == 200
+        assert client.get("/").status_code == 302  # still anonymous
+
+        ok = client.post("/login", data={"username": "msh", "password": "correct horse battery"})
+        assert ok.status_code == 302
+        assert client.get("/").status_code == 200
+
+        # The access token stays a fallback for scripts and private networks.
+        client.post("/logout")
+        assert client.post("/login", data={"token": "test-token"}).status_code == 302
+        assert client.get("/").status_code == 200
+    finally:
+        host.stop()
+
+
+def test_path_prefix_behind_a_reverse_proxy(tmp_path, photo, sample_profile):
+    workspace, _folder, key = staged_folder(tmp_path, photo, sample_profile)
+    app, host, _queue = start_app(workspace, DatabaseConfig.for_workspace(workspace))
+    headers = {"X-Forwarded-Prefix": "/wardrobe", "X-Forwarded-Proto": "https"}
+    try:
+        client = app.test_client()
+        response = client.get("/", headers=headers)
+        assert response.status_code == 302
+        assert response.headers["Location"].startswith("/wardrobe/login")
+        assert "next=/wardrobe/" in response.headers["Location"]
+
+        html = client.get("/login", headers=headers).get_data(as_text=True)
+        assert 'href="/wardrobe/static/style.css"' in html
+
+        logged_in = client.post("/login", data={"token": "test-token"}, headers=headers)
+        assert logged_in.status_code == 302 and logged_in.headers["Location"] == "/wardrobe/"
+        page = client.get("/", headers=headers).get_data(as_text=True)
+        assert 'href="/wardrobe/review"' in page
+        review = client.get(f"/review/{key}", headers=headers)
+        assert review.status_code == 200
+        assert f"/wardrobe/media/{key}/main.jpg" in review.get_data(as_text=True)
+
+        # A next target outside the prefix is ignored rather than followed.
+        client.post("/logout", headers=headers)
+        other = client.post("/login?next=/elsewhere", data={"token": "test-token"}, headers=headers)
+        assert other.headers["Location"] == "/wardrobe/"
+        client.post("/logout", headers=headers)
+        prefixed = client.post(
+            "/login?next=%2Fwardrobe%2Freview", data={"token": "test-token"}, headers=headers
+        )
+        assert prefixed.headers["Location"] == "/wardrobe/review"
+    finally:
+        host.stop()
+
+
+def test_review_page_without_a_draft_explains_and_requeues(tmp_path, photo):
+    workspace = tmp_path / "wardrobe"
+    key, _ = stage_one(workspace, "x", {"main": photo(tmp_path / "m.png")})
+    app, host, queue = start_app(workspace, DatabaseConfig.for_workspace(workspace))
+    try:
+        client = app.test_client()
+        login(client)
+        page = client.get(f"/review/{key}")
+        assert page.status_code == 200
+        assert "还没有可审核的草稿" in page.get_data(as_text=True)
+
+        assert client.post(f"/review/{key}/analyze").status_code == 302
+        jobs = queue.for_item(key)
+        assert len(jobs) == 1 and jobs[0]["kind"] == "analyze"
+        assert jobs[0]["status"] == "pending"
+        again = client.get(f"/review/{key}").get_data(as_text=True)
+        assert "分析任务 pending" in again
+    finally:
+        host.stop()

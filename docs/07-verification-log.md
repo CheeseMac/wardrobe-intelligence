@@ -2,6 +2,32 @@
 
 只记录**实际运行过**的验证：日期、环境、命令、结果，以及没有验证的部分。文档里凡是写“已验证”，都应能在这里找到对应条目。
 
+## 2026-12-23 · v0.4.2 单用户公网部署准备
+
+### 内容
+
+- **单用户登录**：`wardrobe-intel web-user set <用户名>` 把用户名 + Werkzeug scrypt 哈希写入 `<workspace>/web-auth.json`（0600，无明文）；`status`/`clear`；访问令牌仍可备用登录；每次登录重读文件。
+- **反向代理路径前缀**：Werkzeug `ProxyFix` 读 `X-Forwarded-Prefix`；登录前 `next` 带 `root_path`；`next` 只接受本应用前缀内路径；会话 cookie 改名 `wardrobe_session`；`WEB_COOKIE_SECURE=1` 时 cookie 仅 HTTPS。
+- **未生成草稿页**：已采集但草稿未生成（排队/运行/失败）时显示照片、失败原因与“重新分析”按钮（`POST /review/<key>/analyze`），不再 404。
+- **Waitress**：`wardrobe-intel web` 从 Flask 开发服务器换成 Waitress（`WEB_THREADS` 默认 4）。
+- **模型未配置报错**：`VisionClient.from_env` 缺 `AI_BASE_URL`/`AI_VISION_MODEL` 时给出中文说明，不再抛 `KeyError('AI_BASE_URL')`。
+
+### 结果
+
+| 项 | 结果 |
+|---|---|
+| Python 3.12.10，`WI_REQUIRE_PGLITE=1 pytest` | **182 passed**，155.71 秒（v0.4.1 为 177） |
+| `ruff check` / `ruff format --check` | 全绿 |
+| 新增测试 | Web 3（单用户密码登录与令牌备用、`/wardrobe` 前缀下链接/静态/媒体/登录跳转、未生成草稿页）、CLI 2（`web-user set/status/clear`、短密码拒绝）；`test_from_env` 改为断言新的中文报错 |
+| 目标服务器 Python 3.14 依赖探测 | `/usr/bin/python3` 3.14.4：flask 3.1.3、pydantic 2.14.4、Pillow 13.0.0、psycopg 3.3.11、waitress 3.0.2 均有 cp314 wheel，清华源 12.6 秒装完 |
+| 服务器预演与非 root 环境 | 见 `F:/ZCodeProject/wardrobe-intel-deploy/README.md`（部署至 test_server_sz：https://jenor-ai.com/wardrobe/） |
+| CI | 本提交推送后由 GitHub Actions 在 ubuntu/windows × Python 3.11/3.12/3.13 执行，结果以 Actions 为准 |
+
+### 尚未验收
+
+- 真实公网部署后的抓取验证与浏览器真机走查（部署记录见部署台账）。
+- 真实视觉模型与真实衣物：同前，未验收。
+
 ## 2026-12-19 · v0.4.1 稳定性修复（评审 P0/P1）
 
 ### 修复与回归

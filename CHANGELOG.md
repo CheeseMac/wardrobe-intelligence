@@ -2,6 +2,22 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [0.4.2] - Unreleased
+
+为单用户公网部署做准备：用户名密码登录、反向代理路径前缀、生产 WSGI 服务器。
+
+### 新增
+
+- **单用户登录**：`wardrobe-intel web-user set <用户名>` 把用户名和密码哈希（Werkzeug scrypt，随机盐）写入 `<workspace>/web-auth.json`（权限 0600，不保存明文）；`web-user status` / `web-user clear` 查看与移除。设置后登录页显示用户名 + 密码；访问令牌仍可作为备用登录方式（脚本、私有网络）。文件每次登录时重读，改密码无需重启。
+- **反向代理路径前缀**：支持 `X-Forwarded-Prefix`（如挂在 `https://example.com/wardrobe/`），页面链接、静态资源、媒体地址和登录后的跳转都带前缀；`next` 跳转只允许本应用前缀内的路径；会话 cookie 改名为 `wardrobe_session`，避免与同源其他应用冲突；`WEB_COOKIE_SECURE=1` 让会话 cookie 只走 HTTPS。
+- **未生成草稿的审核页**：已采集但分析未成功（或尚未运行）的衣物不再返回 404，而是显示照片、失败原因与“重新分析”按钮（`POST /review/<key>/analyze`）。
+- **生产 WSGI 服务器**：`wardrobe-intel web` 改用 Waitress（`WEB_THREADS`，默认 4 线程），不再使用 Flask 开发服务器。
+- **视觉模型未配置的明确报错**：任务错误显示“视觉模型未配置：需要环境变量 AI_BASE_URL 与 AI_VISION_MODEL…”而不是 `'AI_BASE_URL'`。
+
+### 变更
+
+- 版本 0.4.2；新增运行时依赖 `waitress`。
+
 ## [0.4.1] - Unreleased
 
 稳定性修复，为真实衣物录入做准备。

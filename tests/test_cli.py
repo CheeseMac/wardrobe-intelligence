@@ -1,5 +1,7 @@
 """Command line: parsing, dispatch and the guards that need no database."""
 
+import io
+
 import pytest
 
 from wardrobe_intel import workflow
@@ -27,6 +29,7 @@ def test_every_command_is_listed(capsys):
         "resolve-attachment",
         "migrate",
         "db",
+        "web-user",
     ]:
         assert command in out
     with pytest.raises(SystemExit) as info:
@@ -165,3 +168,28 @@ def test_invalid_port_is_rejected(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("PGLITE_PORT", "70000")
     assert main(["--workspace", str(tmp_path / "ws"), "db", "status"]) == 1
     assert "PGLITE_PORT" in capsys.readouterr().err
+
+
+def test_web_user_set_status_and_clear(tmp_path, monkeypatch, capsys):
+    workspace = tmp_path / "ws"
+    assert main(["--workspace", str(workspace), "web-user", "status"]) == 0
+    assert "未设置" in capsys.readouterr().out
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("a-strong-password\n"))
+    assert main(["--workspace", str(workspace), "web-user", "set", "msh", "--password-stdin"]) == 0
+    stored = (workspace / "web-auth.json").read_text(encoding="utf-8")
+    assert "a-strong-password" not in stored and '"username": "msh"' in stored
+
+    assert main(["--workspace", str(workspace), "web-user", "status"]) == 0
+    assert "msh" in capsys.readouterr().out
+    assert main(["--workspace", str(workspace), "web-user", "clear"]) == 0
+    assert not (workspace / "web-auth.json").exists()
+    assert "未设置" in capsys.readouterr().out
+
+
+def test_web_user_rejects_a_short_password(tmp_path, monkeypatch, capsys):
+    workspace = tmp_path / "ws"
+    monkeypatch.setattr("sys.stdin", io.StringIO("short\n"))
+    assert main(["--workspace", str(workspace), "web-user", "set", "msh", "--password-stdin"]) == 1
+    assert "至少" in capsys.readouterr().err
+    assert not (workspace / "web-auth.json").exists()
