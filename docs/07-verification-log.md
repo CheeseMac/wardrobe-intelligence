@@ -2,6 +2,41 @@
 
 只记录**实际运行过**的验证：日期、环境、命令、结果，以及没有验证的部分。文档里凡是写“已验证”，都应能在这里找到对应条目。
 
+## 2026-12-24 · v0.5.1 接入真实视觉模型（deepseek-flash）
+
+### 内容
+
+- `VisionClient`：可选 `AI_MAX_TOKENS`（默认不发送）；空正文 / 被 `max_tokens` 截断时报错说明原因与 `finish_reason`；容忍包住 JSON 的 Markdown 代码围栏（仍不做 eval、不在散文里搜 JSON）；JSON 不是对象时明确报错。
+- 提示词要求中文输出（名称、颜色名、说明文字），标签原文照录，枚举代码不变。
+
+### 真实模型实测（开发机 → DeepSeek 官方接口，`deepseek-flash`）
+
+用本机 `newapi_deepseek_cache_probe/.env` 里的官方 key（未打印、未入库），直接调用项目自己的 `VisionClient.analyze()`，输入为网上检索到的 3 张无水印服装图（仅本地测试）：
+
+| 图片 | 耗时 | 输出 token（其中思考） | 结果 |
+|---|---|---|---|
+| 卡其风衣平铺图 | 30.1 秒 | 4601（3180） | 通过；名称“浅卡其系带长款风衣”，`trench / outerwear / medium`，颜色“浅卡其 #B4A58E”，风格 minimalist 70、smart_casual 66、old_money 55 |
+| 米白高领针织衫特写 | 15.2 秒 | 2391（1047） | 通过；“米白高领针织衫”，`sweater / midlayer / light`；证据写明“画面仅为上半身局部，未显示下摆” |
+| 深灰西裤平铺图 | 15.5 秒 | 2439（1038） | 通过；“深灰褐直筒呢感西裤”，`trousers / bottom / medium`；面料只给猜测并注明“仅凭外观无法确认纤维成分” |
+
+- 改提示词前同一条风衣图首次调用即返回合法 JSON 并通过 `Analysis` 校验，但名称与说明是英文（“Taupe Belted Long Trench Coat”）→ 因此加了中文要求。
+- 风衣一次总输出 4601 token，高于 4096：若设置 `AI_MAX_TOKENS=4096` 会被截断 → 客户端默认不传，文档写明不要设。
+- 三次均 `finish_reason=stop`，正文无代码围栏，`json.loads` 直接成功。
+
+### 自动化测试
+
+| 项 | 结果 |
+|---|---|
+| Python 3.12.10，`WI_REQUIRE_PGLITE=1 pytest` | **196 passed**，168.62 秒（v0.5.0 为 190） |
+| `ruff check` / `ruff format --check` | 全绿 |
+| `tests/test_vision.py` | 新增 3 个用例组（围栏容忍、4 种不可用回答的原因、`AI_MAX_TOKENS` 仅在设置时发送） |
+| CI | 本提交推送后由 Actions 在 ubuntu/windows × Python 3.11–3.14 执行，结果以 Actions 为准 |
+
+### 尚未验收
+
+- 多图输入（主图 + 成分标 / 洗标）与标签 OCR、30–50 件人工标注基准、识别准确率。
+- 经服务器本机 new-api 网关调用（部署脚本的冒烟测试会覆盖，结果记在 `F:/ZCodeProject/wardrobe-intel-deploy/README.md`）。
+
 ## 2026-12-23 · v0.5.0 界面重做
 
 ### 内容

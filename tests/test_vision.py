@@ -127,3 +127,77 @@ def test_from_env(monkeypatch, sample_profile):
     monkeypatch.delenv("AI_VISION_MODEL")
     with pytest.raises(ValueError, match="AI_VISION_MODEL"):
         VisionClient.from_env()
+
+
+def test_a_markdown_fence_around_the_object_is_tolerated(tmp_path, photo, sample_profile):
+    analysis = json.dumps(sample_profile()["analysis"])
+
+    def handler(request):
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": f"```json\n{analysis}\n```"}}]}
+        )
+
+    client = VisionClient(
+        "http://localhost:11434/v1", "", "mock", transport=mock_transport(handler)
+    )
+    try:
+        parsed, raw = client.analyze({"main": photo(tmp_path / "main.jpg")})
+        assert parsed.category == "sweater" and raw.startswith("```")  # raw is kept as received
+    finally:
+        client.close()
+
+
+@pytest.mark.parametrize(
+    "content, reason, expected",
+    [
+        ("", "length", "max_tokens"),
+        ("   ", "stop", "没有返回正文"),
+        ("好的，这是结果：{", "stop", "不是合法 JSON"),
+        ('["not", "an", "object"]', "stop", "不是对象"),
+    ],
+)
+def test_unusable_answers_say_why(tmp_path, photo, content, reason, expected):
+    def handler(request):
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": content}, "finish_reason": reason}]}
+        )
+
+    client = VisionClient(
+        "http://localhost:11434/v1", "", "mock", transport=mock_transport(handler)
+    )
+    with pytest.raises(ValueError, match=expected):
+        client.analyze({"main": photo(tmp_path / "main.jpg")})
+    client.close()
+
+
+def test_max_tokens_is_sent_only_when_configured(monkeypatch, tmp_path, photo, sample_profile):
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content).get("max_tokens"))
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps(sample_profile()["analysis"])}}]},
+        )
+
+    monkeypatch.setenv("AI_BASE_URL", "http://localhost:11434/v1")
+    monkeypatch.setenv("AI_VISION_MODEL", "mock")
+    monkeypatch.delenv("AI_MAX_TOKENS", raising=False)
+    for value in (None, "8192"):
+        if value:
+            monkeypatch.setenv("AI_MAX_TOKENS", value)
+        configured = VisionClient.from_env()
+        configured.close()
+        client = VisionClient(
+            "http://localhost:11434/v1",
+            "",
+            "mock",
+            max_tokens=configured.max_tokens,
+            transport=mock_transport(handler),
+        )
+        client.analyze({"main": photo(tmp_path / "main.jpg")})
+        client.close()
+    assert seen == [None, 8192]  # unset by default: reasoning models need the model's own limit
+    monkeypatch.setenv("AI_MAX_TOKENS", "0")
+    with pytest.raises(ValueError, match="AI_MAX_TOKENS"):
+        VisionClient.from_env()

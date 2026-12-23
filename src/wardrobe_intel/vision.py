@@ -16,7 +16,15 @@ def _local(host):
 
 class VisionClient:
     def __init__(
-        self, base_url, api_key, model, *, allow_remote=False, json_mode=False, transport=None
+        self,
+        base_url,
+        api_key,
+        model,
+        *,
+        allow_remote=False,
+        json_mode=False,
+        max_tokens=None,
+        transport=None,
     ):
         host = urlparse(base_url).hostname
         if not host or urlparse(base_url).scheme not in {"http", "https"}:
@@ -28,6 +36,10 @@ class VisionClient:
         if not _local(host) and urlparse(base_url).scheme != "https":
             raise ValueError("remote AI endpoint must use HTTPS (or use a local tunnel)")
         self.model, self.json_mode = model, json_mode
+        #: Output cap, sent only when set. Leave it unset unless a provider
+        #: needs one: a reasoning model counts its thinking against the cap and
+        #: then returns an empty or cut-off answer.
+        self.max_tokens = max_tokens
         #: ``usage`` object of the last response (tokens and, if the provider
         #: reports one, cost); ``None`` when the provider sends none.
         self.last_usage: dict | None = None
@@ -48,12 +60,16 @@ class VisionClient:
                 "视觉模型未配置：需要环境变量 AI_BASE_URL 与 AI_VISION_MODEL"
                 "（密钥放 AI_API_KEY；远程服务还需 ALLOW_REMOTE_VISION=true）"
             )
+        cap = os.environ.get("AI_MAX_TOKENS", "").strip()
+        if cap and (not cap.isdigit() or int(cap) <= 0):
+            raise ValueError("AI_MAX_TOKENS 必须是正整数（或不设置，用模型默认值）")
         return cls(
             base_url,
             os.getenv("AI_API_KEY", ""),
             model,
             allow_remote=os.getenv("ALLOW_REMOTE_VISION", "false").lower() == "true",
             json_mode=os.getenv("AI_JSON_MODE", "false").lower() == "true",
+            max_tokens=int(cap) if cap else None,
         )
 
     def analyze(self, photos: dict[str, Path]):
@@ -80,16 +96,49 @@ class VisionClient:
         }
         if self.json_mode:
             payload["response_format"] = {"type": "json_object"}
+        if self.max_tokens:
+            payload["max_tokens"] = self.max_tokens
         response = self.client.post("chat/completions", json=payload)
         response.raise_for_status()
         body = response.json()
-        raw = body["choices"][0]["message"]["content"]
+        choice = body["choices"][0]
+        raw = choice["message"]["content"]
         self.last_usage = body.get("usage")
         if not isinstance(raw, str):
             raise ValueError("AI returned non-text content")
-        # No unsafe eval, no arbitrary substring extraction.
-        obj = json.loads(raw)
-        return Analysis.model_validate(obj), raw
+        if not raw.strip():
+            # Reasoning models spend the output budget on hidden thinking first.
+            reason = choice.get("finish_reason")
+            hint = "输出被 max_tokens 截断" if reason == "length" else "没有返回正文"
+            raise ValueError(
+                f"AI {hint}（finish_reason={reason}）。思考型模型会先消耗输出额度，"
+                "不要设置过小的 AI_MAX_TOKENS"
+            )
+        return Analysis.model_validate(_load_json(raw)), raw
 
     def close(self):
         self.client.close()
+
+
+def _load_json(raw: str) -> dict:
+    """Parse the answer, tolerating only an enclosing Markdown code fence.
+
+    No eval and no hunting for a JSON fragment inside prose: a model that
+    writes text around the object is reported, not guessed at.
+    """
+    text = raw.strip()
+    if text.startswith("```"):
+        text = text[3:]
+        if "\n" in text:
+            text = text.split("\n", 1)[1]
+        elif text[:4].lower() == "json":
+            text = text[4:]
+        text = text.rsplit("```", 1)[0]
+    text = text.strip()
+    try:
+        obj = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"AI 返回的不是合法 JSON（{exc.msg}）；开头：{text[:60]!r}") from exc
+    if not isinstance(obj, dict):
+        raise ValueError("AI 返回的 JSON 不是对象")
+    return obj

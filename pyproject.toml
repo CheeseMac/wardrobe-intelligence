@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wardrobe-intelligence"
-version = "0.5.0"
+version = "0.5.1"
 description = "Review-first wardrobe intelligence: garment photo intake, evidence-backed profiles, care/temperature rules and a queryable wardrobe database (PGlite for development, PostgreSQL/Wardrowbe in production)."
 readme = "README.md"
 requires-python = ">=3.11"

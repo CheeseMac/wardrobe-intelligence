@@ -43,7 +43,7 @@
 | 分析队列（持久化、有限重试、重启恢复） | ✅ 有测试（含 50 件批量） |
 | 补拍证据 + 重新分析生成待审新版本 | ✅ 有测试 |
 | 备份与恢复（身份、照片、档案、物品状态、修订历史） | ✅ 有测试 |
-| 真实视觉模型与真实衣物识别质量 | ⚠️ 接口就绪，**无凭据，未验收** |
+| 真实视觉模型与真实衣物识别质量 | 🟡 已用 deepseek-flash 实测 3 张单品图（全部通过结构校验、中文输出）；多图、洗标 OCR 与 30–50 件基准未验收 |
 | 真实 PostgreSQL 服务上的迁移与权限 | ⚠️ 代码与 SQL 已就绪，未在服务端实例验证 |
 | 品类/穿搭位交叉校验、未知品类排除出搭配 | ✅ 有测试 |
 | 重置/重建后的身份与修订、数据库归属绑定 | ✅ 有测试（评审复现场景已回归） |
@@ -122,17 +122,20 @@ inbox/
   0002-jeans.jpg  # 平铺的单张主图 = 一件
 ```
 
-**2. 配置视觉模型**（任何 OpenAI 兼容、支持多图输入的接口）：
+**2. 配置视觉模型**（任何 OpenAI 兼容、支持图片输入的接口）：
 
 ```bash
 cp .env.example .env
 ```
 
 ```dotenv
-AI_BASE_URL=http://localhost:11434/v1     # 例：Ollama
-AI_VISION_MODEL=gemma3:latest             # 需要自己安装支持图片输入的模型
-AI_API_KEY=not-needed
-ALLOW_REMOTE_VISION=false                 # 只有明确同意把照片发到远端时才改成 true（且必须 HTTPS）
+# 实测可用的组合：DeepSeek 的多模态模型，直连官方或经本机 new-api 网关
+AI_BASE_URL=http://127.0.0.1:3000/v1        # 官方直连填 https://api.deepseek.com
+AI_VISION_MODEL=deepseek-flash              # 能看图，先“思考”再回答，单件约 15–30 秒
+AI_API_KEY=sk-...
+ALLOW_REMOTE_VISION=false                   # 只有明确同意把照片发到远端时才改成 true（且必须 HTTPS）
+# AI_MAX_TOKENS 不要设：思考计入输出，实测单张图输出 2400–4600 token，设小会返回空正文
+# 本地 Ollama 也可以：AI_BASE_URL=http://localhost:11434/v1、AI_VISION_MODEL=<支持图片的模型>
 ```
 
 **3. 走流程：**
