@@ -1,57 +1,114 @@
 {% extends "base.html" %}
 {% block title %}衣橱{% endblock %}
 {% block content %}
-<h1>衣橱 <span class="muted small">{{ total }} 件</span></h1>
-
-<form method="get" class="card form filter">
-  <div class="grid-form">
-    <label>名称包含
-      <input name="q" value="{{ filters.get('q', '') }}">
-    </label>
-    <label>风格
-      <input name="style" value="{{ filters.get('style', '') }}" placeholder="old_money">
-    </label>
-    <label>温度 °C
-      <input name="temp" value="{{ filters.get('temp', '') }}" inputmode="decimal">
-    </label>
-    <label>成熟度 ≥
-      <input name="maturity_min" value="{{ filters.get('maturity_min', '') }}" inputmode="numeric">
-    </label>
-    <label>硬朗度 ≤
-      <input name="hardness_max" value="{{ filters.get('hardness_max', '') }}" inputmode="numeric">
-    </label>
-    <label>贵气度 ≥
-      <input name="premium_min" value="{{ filters.get('premium_min', '') }}" inputmode="numeric">
-    </label>
-    <label class="check"><input type="checkbox" name="all" value="1" {% if filters.get('all') %}checked{% endif %}> 包含已归档/待洗</label>
+<header class="hero">
+  <div>
+    <p class="eyebrow">The Wardrobe</p>
+    <h1 class="display">衣橱</h1>
+    <p class="hero-meta"><span class="num">{{ total }}</span><span>件单品在库</span></p>
   </div>
-  <button type="submit">筛选</button>
-</form>
+  <div class="hero-actions">
+    <a class="button primary" href="{{ url_for('capture') }}"><svg class="icon"><use href="#i-plus"/></svg>录入单品</a>
+    <a class="button" href="{{ url_for('review_list') }}">去审核</a>
+  </div>
+</header>
+
+{% set active = filters.get('q') or filters.get('style') or filters.get('temp') or filters.get('maturity_min') or filters.get('hardness_max') or filters.get('premium_min') or filters.get('all') or filters.get('category') %}
+<details class="filters" {% if active %}open{% endif %}>
+  <summary>
+    <span><svg class="icon" style="vertical-align:-4px;margin-right:.35rem"><use href="#i-search"/></svg>筛选{% if active %} · 已启用{% endif %}</span>
+    <svg class="icon chev"><use href="#i-chevron"/></svg>
+  </summary>
+  <form method="get" class="filters-body">
+    <div class="filter-grid">
+      <label class="field">
+        <span class="field-label">名称包含</span>
+        <input name="q" value="{{ filters.get('q', '') }}" placeholder="例如：针织衫">
+      </label>
+      <label class="field">
+        <span class="field-label">品类</span>
+        <select name="category">
+          <option value="">全部品类</option>
+          {% for code in category_options %}
+            <option value="{{ code }}" {% if filters.get('category') == code %}selected{% endif %}>{{ code|zh }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">风格</span>
+        <select name="style">
+          <option value="">全部风格</option>
+          {% for code in style_options %}
+            <option value="{{ code }}" {% if filters.get('style') == code %}selected{% endif %}>{{ code|zh }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">适穿温度 °C</span>
+        <input name="temp" value="{{ filters.get('temp', '') }}" inputmode="decimal" placeholder="例如：18">
+      </label>
+      <label class="field">
+        <span class="field-label">成熟度 ≥</span>
+        <input name="maturity_min" value="{{ filters.get('maturity_min', '') }}" inputmode="numeric" placeholder="0–100">
+      </label>
+      <label class="field">
+        <span class="field-label">硬朗度 ≤</span>
+        <input name="hardness_max" value="{{ filters.get('hardness_max', '') }}" inputmode="numeric" placeholder="0–100">
+      </label>
+      <label class="field">
+        <span class="field-label">贵气感 ≥</span>
+        <input name="premium_min" value="{{ filters.get('premium_min', '') }}" inputmode="numeric" placeholder="0–100">
+      </label>
+      <label class="check">
+        <input type="checkbox" name="all" value="1" {% if filters.get('all') %}checked{% endif %}> 包含已归档 / 待洗
+      </label>
+    </div>
+    <div class="row">
+      <button type="submit" class="primary">筛选</button>
+      <a class="button ghost" href="{{ url_for('wardrobe') }}">清空条件</a>
+    </div>
+  </form>
+</details>
 
 {% if warning %}<p class="flash error">{{ warning }}</p>{% endif %}
-{% if not rows %}
-  <p class="muted">没有符合条件的衣物。{% if not filters %}先去<a href="{{ url_for('capture') }}">采集</a>，或到<a href="{{ url_for('review_list') }}">审核</a>批准后同步。{% endif %}</p>
-{% endif %}
 
-<div class="cards">
-  {% for row in rows %}
-    <article class="card item-card">
-      <a href="{{ url_for('item', item_id=row.item_id) }}">
-        {% if row.folder %}
-          <img class="thumb" src="{{ url_for('media', item_key=row.folder.name, name='main.jpg') }}" alt="">
-        {% else %}
-          <div class="thumb placeholder">无预览</div>
-        {% endif %}
-        <h2>{{ row.name }}</h2>
-      </a>
-      <p class="muted small">
-        {{ row.type }} · 成熟 {{ row.maturity or "?" }} / 硬朗 {{ row.visual_hardness or "?" }} / 贵气 {{ row.premium_look or "?" }}
-      </p>
-      <p class="muted small">
-        适穿 {{ row.temp_min_c if row.temp_min_c is not none else "?" }}–{{ row.temp_max_c if row.temp_max_c is not none else "?" }} °C
-        {% if row.needs_wash %} · 待洗{% endif %}{% if row.is_archived %} · 已归档{% endif %}
-      </p>
-    </article>
-  {% endfor %}
-</div>
+{% if not rows %}
+  <div class="empty">
+    <svg class="icon"><use href="#i-hanger"/></svg>
+    <h2 class="display">{% if active %}没有符合条件的衣物{% else %}衣橱还空着{% endif %}</h2>
+    {% if active %}
+      <p>换一组条件，或清空筛选再看。</p>
+      <a class="button" href="{{ url_for('wardrobe') }}">清空条件</a>
+    {% else %}
+      <p>拍几张照片开始录入；审核通过并入库后，单品会出现在这里。</p>
+      <div class="hero-actions" style="justify-content:center">
+        <a class="button primary" href="{{ url_for('capture') }}">录入第一件</a>
+        <a class="button ghost" href="{{ url_for('review_list') }}">查看待审核</a>
+      </div>
+    {% endif %}
+  </div>
+{% else %}
+  <div class="cards">
+    {% for row in rows %}
+      {% set names = style_names(row.styles, 2) %}
+      <article class="item-card">
+        <a class="photo-link" href="{{ url_for('item', item_id=row.item_id) }}">
+          {% if row.folder %}
+            <img class="thumb" loading="lazy" src="{{ url_for('media', item_key=row.folder.name, name='main.jpg') }}" alt="{{ row.name }}">
+          {% else %}
+            <div class="thumb placeholder">无预览</div>
+          {% endif %}
+          {% if row.needs_wash %}
+            <span class="tag warn card-tag">待洗</span>
+          {% elif row.is_archived %}
+            <span class="tag card-tag">已归档</span>
+          {% endif %}
+        </a>
+        <h2><a href="{{ url_for('item', item_id=row.item_id) }}">{{ row.name }}</a></h2>
+        <p class="meta">{{ (row.category or row.type)|zh }} · {{ temp_range(row.temp_min_c, row.temp_max_c) }}</p>
+        {% if names %}<p class="meta">{{ names|join(" · ") }}</p>{% endif %}
+      </article>
+    {% endfor %}
+  </div>
+{% endif %}
 {% endblock %}

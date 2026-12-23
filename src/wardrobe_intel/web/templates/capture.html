@@ -1,45 +1,89 @@
 {% extends "base.html" %}
 {% block title %}采集{% endblock %}
 {% block content %}
-<h1>录入衣物</h1>
+<header class="hero">
+  <div>
+    <p class="eyebrow">Capture</p>
+    <h1 class="display">录入衣物</h1>
+    <p class="lede">一件衣服拍一组照片：平铺、背景干净、光线均匀。模型据此起草档案，之后由你在审核页核对。</p>
+  </div>
+  <div class="hero-actions">
+    <a class="button ghost" href="{{ url_for('review_list') }}">查看待处理</a>
+  </div>
+</header>
 
-<section class="card">
-  <h2>一件衣服，多张照片</h2>
-  <p class="muted">主图必需；其余照片可选，之后也能补拍。手机上点选择会直接调用相机。</p>
-  <form method="post" enctype="multipart/form-data" class="grid-form">
+<section style="margin-bottom:2.75rem">
+  <div class="section-head" style="margin-top:0">
+    <p class="eyebrow">Single piece</p>
+    <h2 class="display">一件衣服，多张照片</h2>
+  </div>
+  <form method="post" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <input type="hidden" name="mode" value="single">
-    <label>主图（必需）
-      <input type="file" name="main" accept="image/*" capture="environment" required>
-    </label>
-    <label>背面
-      <input type="file" name="back" accept="image/*">
-    </label>
-    <label>纹理细节
-      <input type="file" name="detail" accept="image/*">
-    </label>
-    <label>成分标
-      <input type="file" name="label" accept="image/*">
-    </label>
-    <label>洗标
-      <input type="file" name="care" accept="image/*">
-    </label>
-    <button type="submit">导入这一件</button>
+    <div class="capture-grid">
+      <label class="slot main req">
+        <input type="file" name="main" accept="image/*" capture="environment" required>
+        <img class="slot-preview" alt="">
+        <svg class="icon"><use href="#i-camera"/></svg>
+        <span class="slot-name">主图</span>
+        <span class="slot-hint">必需 · 单品完整入镜</span>
+      </label>
+      <label class="slot">
+        <input type="file" name="back" accept="image/*">
+        <img class="slot-preview" alt="">
+        <svg class="icon"><use href="#i-image"/></svg>
+        <span class="slot-name">背面</span>
+        <span class="slot-hint">可选</span>
+      </label>
+      <label class="slot">
+        <input type="file" name="detail" accept="image/*">
+        <img class="slot-preview" alt="">
+        <svg class="icon"><use href="#i-image"/></svg>
+        <span class="slot-name">纹理细节</span>
+        <span class="slot-hint">可选</span>
+      </label>
+      <label class="slot">
+        <input type="file" name="label" accept="image/*">
+        <img class="slot-preview" alt="">
+        <svg class="icon"><use href="#i-image"/></svg>
+        <span class="slot-name">成分标</span>
+        <span class="slot-hint">可选</span>
+      </label>
+      <label class="slot">
+        <input type="file" name="care" accept="image/*">
+        <img class="slot-preview" alt="">
+        <svg class="icon"><use href="#i-image"/></svg>
+        <span class="slot-name">洗标</span>
+        <span class="slot-hint">可选</span>
+      </label>
+    </div>
+    <div class="row">
+      <button type="submit" class="primary"><svg class="icon"><use href="#i-upload"/></svg>导入这一件</button>
+      <span class="meta">之后也能补拍；手机上点选会直接调用相机。</span>
+    </div>
   </form>
 </section>
 
-<section class="card">
-  <h2>批量导入（每张照片一件）</h2>
-  <p class="muted">相册一次选多张，每张会各自建立一件衣物；个别照片损坏不会影响其它照片，之后在审核页核对。</p>
-  <form method="post" enctype="multipart/form-data" class="grid-form">
+<section>
+  <div class="section-head" style="margin-top:0;padding-top:1.75rem;border-top:1px solid var(--line)">
+    <p class="eyebrow">Batch</p>
+    <h2 class="display">批量导入</h2>
+  </div>
+  <form method="post" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <input type="hidden" name="mode" value="batch">
-    <label>照片
+    <label class="dropzone">
       <input type="file" name="photos" accept="image/*" multiple required>
+      <svg class="icon"><use href="#i-plus"/></svg>
+      <span class="dropzone-title">从相册选择多张照片</span>
+      <span class="dropzone-hint">每张照片各自建立一件衣物；个别损坏的照片不会影响其它照片</span>
+      <span class="dropzone-count" data-count></span>
+      <span class="dropzone-thumbs"></span>
     </label>
-    <button type="submit">批量导入</button>
+    <div class="row">
+      <button type="submit" class="primary"><svg class="icon"><use href="#i-upload"/></svg>批量导入</button>
+      <span class="meta">单次最多 64 MB；导入后自动加入分析队列，没有配置视觉模型时停在“待分析”。</span>
+    </div>
   </form>
 </section>
-
-<p class="muted">一次请求最多 64 MB；导入后自动加入分析队列，没有配置视觉模型时会以“待分析”停在审核页。</p>
 {% endblock %}

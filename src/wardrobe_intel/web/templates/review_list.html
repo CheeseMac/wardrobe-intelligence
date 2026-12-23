@@ -5,55 +5,73 @@
 {% set to_sync = items|selectattr("state.phase", "in", ["approved", "uploading", "uploaded", "profile_saved", "native_patch_pending"])|list %}
 {% set next_drafts = items|selectattr("has_next")|list %}
 
-<h1>待处理 <span class="muted">{{ items|length }} 件</span></h1>
-<p class="muted small">
-  待批准 {{ pending_approval|length }} · 待同步 {{ to_sync|length }} · 新版本待审 {{ next_drafts|length }}
-</p>
+<header class="hero">
+  <div>
+    <p class="eyebrow">Review</p>
+    <h1 class="display">待处理</h1>
+    <p class="hero-meta"><span class="num">{{ items|length }}</span><span>件待你过目</span></p>
+  </div>
+  <div class="hero-actions">
+    {% if to_sync %}
+      <form method="post" action="{{ url_for('sync_all') }}" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button type="submit" class="primary">同步已批准的 {{ to_sync|length }} 件</button>
+      </form>
+    {% endif %}
+    <a class="button" href="{{ url_for('capture') }}"><svg class="icon"><use href="#i-plus"/></svg>录入单品</a>
+  </div>
+</header>
 
-{% if to_sync %}
-  <form method="post" action="{{ url_for('sync_all') }}" class="row">
-    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <button type="submit" class="primary">同步已批准的 {{ to_sync|length }} 件</button>
-    <span class="muted small">同步后才会进入衣橱数据库；重复点击是安全的。</span>
-  </form>
-{% endif %}
+<section class="stats" aria-label="概览">
+  <div class="stat"><span class="num">{{ pending_approval|length }}</span><span class="stat-label">待批准</span></div>
+  <div class="stat"><span class="num">{{ to_sync|length }}</span><span class="stat-label">待入库</span></div>
+  <div class="stat"><span class="num">{{ next_drafts|length }}</span><span class="stat-label">新版本待审</span></div>
+</section>
 
 {% if not items %}
-  <p class="muted">没有待处理的衣物。<a href="{{ url_for('capture') }}">去采集</a>，或到<a href="{{ url_for('wardrobe') }}">衣橱</a>查看已入库的。</p>
+  <div class="empty">
+    <svg class="icon"><use href="#i-check"/></svg>
+    <h2 class="display">没有待处理的衣物</h2>
+    <p>拍照录入新的单品，或回到衣橱看看已经入库的。</p>
+    <div class="hero-actions" style="justify-content:center">
+      <a class="button primary" href="{{ url_for('capture') }}">去采集</a>
+      <a class="button ghost" href="{{ url_for('wardrobe') }}">查看衣橱</a>
+    </div>
+  </div>
 {% endif %}
 
 <div class="cards">
   {% for item in items %}
-    <article class="card item-card">
-      <a href="{{ url_for('review', item_key=item.key, mode='next' if item.has_next else 'draft') }}">
+    {% set tone = 'accent' if item.has_next else phase_tone(item.state) %}
+    {% set target = url_for('review', item_key=item.key, mode='next' if item.has_next else 'draft') %}
+    <article class="item-card">
+      <a class="photo-link" href="{{ target }}">
         {% if item.state.photos.main %}
-          <img class="thumb" src="{{ url_for('media', item_key=item.key, name='main.jpg') }}" alt="">
+          <img class="thumb" loading="lazy" src="{{ url_for('media', item_key=item.key, name='main.jpg') }}" alt="">
         {% else %}
           <div class="thumb placeholder">无主图</div>
         {% endif %}
-        <h2>{{ item.name or item.state.label or item.key[:8] }}</h2>
+        <span class="tag {{ tone }} card-tag">{{ phase_label(item.state, item.has_draft, item.has_next) }}</span>
       </a>
-      <p class="muted small">
-        {{ item.state.phase }}
-        {% if item.has_next %} · 有新版本待批准{% endif %}
-        {% if item.state.phase == "approved" %} · 待同步{% endif %}
+      <h2><a href="{{ target }}">{{ item.name or item.state.label or item.key[:8] }}</a></h2>
+      <p class="meta">
+        {% if item.job %}分析{{ item.job.status|zh }} · 第 {{ item.job.attempts }} 次
+        {% elif item.has_next %}有新版本待你批准
+        {% elif not item.has_draft %}尚未生成草稿
+        {% elif item.state.phase == "approved" %}核对通过，等待入库
+        {% else %}核对模型草稿后批准{% endif %}
       </p>
-      {% if item.job %}
-        <p class="pill">分析{{ item.job.status }}（第 {{ item.job.attempts }} 次）</p>
-        {% if item.job.error %}<p class="error small">{{ item.job.error }}</p>{% endif %}
-      {% elif not item.has_draft and not item.has_next %}
-        <p class="muted small">尚未生成草稿</p>
-      {% endif %}
-      <div class="row">
-        <a class="button" href="{{ url_for('review', item_key=item.key, mode='next' if item.has_next else 'draft') }}">审核</a>
+      {% if item.job and item.job.error %}<p class="meta error">{{ item.job.error[:90] }}</p>{% endif %}
+      <div class="actions">
+        <a class="button small primary" href="{{ target }}">审核</a>
         {% if item.state.phase == "approved" %}
           <form method="post" action="{{ url_for('sync_item', item_key=item.key) }}" class="inline">
             <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-            <button type="submit">同步入库</button>
+            <button type="submit" class="small">同步入库</button>
           </form>
         {% endif %}
         {% if item.state.item_id and item.state.phase == "synced" and not item.has_next %}
-          <a class="button ghost" href="{{ url_for('item', item_id=item.state.item_id) }}">详情</a>
+          <a class="button small ghost" href="{{ url_for('item', item_id=item.state.item_id) }}">详情</a>
         {% endif %}
       </div>
     </article>

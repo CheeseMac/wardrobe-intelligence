@@ -1,169 +1,222 @@
 {% extends "base.html" %}
-{% block title %}审核{% endblock %}
+{% block title %}{{ '审核新版本' if mode == 'next' else '审核草稿' }}{% endblock %}
 {% block content %}
-<h1>
-  {% if mode == "next" %}审核新版本{% else %}审核草稿{% endif %}
-  <span class="muted small">{{ key[:10] }} · {{ state.phase }}</span>
-</h1>
+<header class="page-head">
+  <div>
+    <p class="eyebrow">{{ 'New version' if mode == 'next' else 'Review' }}</p>
+    <h1 class="display">{{ '审核新版本' if mode == 'next' else '审核草稿' }}</h1>
+    <p class="meta">{{ key[:10] }} · <span class="tag {{ phase_tone(state) }}">{{ state.phase|zh }}</span></p>
+  </div>
+  <div class="hero-actions">
+    <a class="button ghost" href="{{ url_for('review_list') }}"><svg class="icon"><use href="#i-arrow-left"/></svg>返回待处理</a>
+  </div>
+</header>
 
 {% if not editable %}
-  <p class="flash error">
-    这份档案已批准或已入库，不能再从草稿页修改。
-    {% if state.item_id %}<a href="{{ url_for('review', item_key=key, mode='next') }}">去“新版本”页修改</a>。{% endif %}
-  </p>
+  <div class="notice">
+    <span>这份档案已批准或已入库，不能再从草稿页修改。</span>
+    {% if state.item_id %}<a href="{{ url_for('review', item_key=key, mode='next') }}">去“新版本”页修改</a>{% endif %}
+  </div>
 {% endif %}
 
-<section class="photos">
-  {% for name in photo_names %}
-    <figure>
-      <img src="{{ url_for('media', item_key=key, name=name) }}" alt="{{ name }}">
-      <figcaption>{{ name[:-4] }}</figcaption>
-    </figure>
-  {% endfor %}
-</section>
-
-{% if evidence %}
-  <p class="muted small">已补充的证据图：{{ evidence|join(", ") }}</p>
-{% endif %}
-
-<form method="post" action="{{ url_for('save_draft', item_key=key) }}" class="card form">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <input type="hidden" name="mode" value="{{ mode }}">
-  <fieldset {% if not editable %}disabled{% endif %}>
-    <div class="grid-form">
-      <label>名称
-        <input name="name" value="{{ analysis.name }}" required maxlength="100">
-      </label>
-      <label>品类
-        <select name="category">
-          {% for option in categories %}
-            <option value="{{ option }}" {% if option == analysis.category %}selected{% endif %}>{{ option }}</option>
+<div class="review-layout">
+  <aside class="gallery">
+    {% if photo_names %}
+      <figure class="gallery-main">
+        <img id="gallery-main" src="{{ url_for('media', item_key=key, name=photo_names[0]) }}" alt="">
+      </figure>
+      {% if photo_names|length > 1 %}
+        <div class="gallery-thumbs">
+          {% for name in photo_names %}
+            <button type="button" class="{{ 'is-active' if loop.first }}" data-swap="{{ url_for('media', item_key=key, name=name) }}" data-swap-target="#gallery-main" aria-label="{{ name }}">
+              <img src="{{ url_for('media', item_key=key, name=name) }}" alt="{{ name }}">
+            </button>
           {% endfor %}
-        </select>
-      </label>
-      <label>穿搭位
-        <select name="slot">
-          {% for option in slots %}
-            <option value="{{ option }}" {% if option == analysis.slot %}selected{% endif %}>{{ option }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <label>颜色（逗号分隔，可写 名称:#RRGGBB）
-        <input name="colors" value="{{ analysis.colors|map(attribute='name')|join(', ') }}">
-      </label>
-      <label>图案
-        <input name="pattern" value="{{ analysis.pattern or '' }}" maxlength="80">
-      </label>
-      <label>版型
-        <input name="fit" value="{{ analysis.fit or '' }}" maxlength="80">
-      </label>
-      <label>厚度
-        <select name="thickness">
-          {% for option in thicknesses %}
-            <option value="{{ option }}" {% if option == analysis.thickness %}selected{% endif %}>{{ option }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <label>风格标签（如 old_money:92, preppy:50；亲和度 0–100）
-        <input name="styles" value="{{ styles_text }}">
-      </label>
-    </div>
-
-    <h2>审美坐标（5 档）</h2>
-    {% for axis in axes %}
-      {% set current = analysis.aesthetics[axis].value %}
-      {% set off_grid = current is not none and current not in steps %}
-      {% set snapped = (current // 25 * 25) if current is not none else 50 %}
-      <div class="axis">
-        <span class="axis-name">{{ axis }}</span>
-        <span class="muted small">{{ axis_labels[axis][0] }}</span>
-        <input type="range" min="0" max="100" step="25" name="{{ axis }}"
-               value="{{ snapped }}"
-               {% if current is none %}disabled{% endif %}
-               oninput="this.nextElementSibling.value = this.value; const k=this.closest('.axis').querySelector('input[name$=_keep]'); if(k) k.checked=false;">
-        <output>{{ current if current is not none else '未知' }}</output>
-        {% if off_grid %}
-          <label class="small"><input type="checkbox" name="{{ axis }}_keep" checked> 保留模型原值 {{ current }}</label>
-        {% endif %}
-        <label class="small"><input type="checkbox" name="{{ axis }}_unknown"
-               {% if current is none %}checked{% endif %}
-               onchange="const r=this.closest('.axis').querySelector('input[type=range]');r.disabled=this.checked;this.closest('.axis').querySelector('output').value=this.checked?'未知':r.value"> 不确定</label>
-        <span class="muted small">{{ axis_labels[axis][1] }}</span>
-      </div>
-    {% endfor %}
-
-    <h2>标签核对（只有亲眼看过才勾）</h2>
-    <div class="grid-form">
-      <label class="check"><input type="checkbox" name="composition_verified" {% if review.composition_verified %}checked{% endif %}> 成分标已核对</label>
-      <label class="check"><input type="checkbox" name="care_label_verified" {% if review.care_label_verified %}checked{% endif %}> 洗标已核对</label>
-      <label class="check"><input type="checkbox" name="brand_size_verified" {% if review.brand_size_verified %}checked{% endif %}> 品牌/尺码已核对</label>
-      <label>确认的洗护说明
-        <input name="care_instructions_confirmed" value="{{ review.care_instructions_confirmed or '' }}" maxlength="255">
-      </label>
-      <label>备注
-        <input name="notes" value="{{ review.notes or '' }}" maxlength="1000">
-      </label>
-    </div>
-  </fieldset>
-
-  {% if editable %}
-    <h2>模型识别依据（人工核对用）</h2>
-    <dl class="facts small">
-      <dt>品类判断</dt><dd>{{ analysis.category_evidence.detail }}（置信度 {{ analysis.category_evidence.confidence }}）</dd>
-      <dt>厚度判断</dt><dd>{{ analysis.thickness_evidence.detail }}（置信度 {{ analysis.thickness_evidence.confidence }}）</dd>
-      <dt>面料猜测</dt><dd>{{ analysis.material.fiber_guess|join(", ") or "-" }}；{{ analysis.material.guess_evidence.detail }}</dd>
-      <dt>成分标原文</dt><dd>{{ analysis.material.composition_label_text or "-" }}</dd>
-      <dt>洗标原文</dt><dd>{{ analysis.care_label_text or "-" }}</dd>
-      <dt>品牌 / 尺码</dt><dd>{{ analysis.brand_label or "-" }} / {{ analysis.size_label or "-" }}</dd>
-      <dt>观察</dt><dd>{{ analysis.observations|join("；") or "-" }}</dd>
-    </dl>
-
-    <div class="row">
-      <button type="submit">保存草稿</button>
-      {% if mode == "next" %}
-        <button type="submit" formaction="{{ url_for('approve_next', item_key=key) }}" class="primary">批准新版本</button>
-      {% else %}
-        <label class="check small"><input type="checkbox" name="allow_unknown"> 允许未知品类</label>
-        <button type="submit" formaction="{{ url_for('approve', item_key=key) }}" class="primary">批准</button>
+        </div>
       {% endif %}
-    </div>
-  {% endif %}
-</form>
+    {% else %}
+      <div class="gallery-main thumb placeholder">没有照片</div>
+    {% endif %}
+    {% if evidence %}<p class="meta" style="margin-top:.7rem">已补充的证据图：{{ evidence|join(" · ") }}</p>{% endif %}
+  </aside>
 
-{% if mode == "draft" and state.item_id %}
-  <p><a class="button ghost" href="{{ url_for('review', item_key=key, mode='next') }}">查看/创建新版本</a></p>
-{% endif %}
-
-<section class="card">
-  <h2>补拍证据照片</h2>
-  {% set taken = state.photos.keys()|list + evidence.keys()|list %}
-  {% set available = roles|reject("equalto", "main")|reject("in", taken)|list %}
-  {% if available %}
-    <form method="post" action="{{ url_for('evidence', item_key=key) }}" enctype="multipart/form-data" class="row">
+  <div class="review-main">
+    <form method="post" action="{{ url_for('save_draft', item_key=key) }}" class="review-form">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <select name="role">
-        {% for role in available %}<option value="{{ role }}">{{ role }}</option>{% endfor %}
-      </select>
-      <input type="file" name="photo" accept="image/*" capture="environment" required>
-      <button type="submit">上传证据图</button>
+      <input type="hidden" name="mode" value="{{ mode }}">
+      <fieldset {% if not editable %}disabled{% endif %}>
+        <section class="form-section start">
+          <div class="form-section-head"><span class="no">01</span><h2>基本信息</h2></div>
+          <div class="grid-form">
+            <label class="field field-wide">
+              <span class="field-label">名称</span>
+              <input name="name" value="{{ analysis.name }}" required maxlength="100">
+            </label>
+            <label class="field">
+              <span class="field-label">品类</span>
+              <select name="category">
+                {% for option in categories %}
+                  <option value="{{ option }}" {% if option == analysis.category %}selected{% endif %}>{{ option|zh }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">穿搭位</span>
+              <select name="slot">
+                {% for option in slots %}
+                  <option value="{{ option }}" {% if option == analysis.slot %}selected{% endif %}>{{ option|zh }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">厚度</span>
+              <select name="thickness">
+                {% for option in thicknesses %}
+                  <option value="{{ option }}" {% if option == analysis.thickness %}selected{% endif %}>{{ option|zh }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">颜色 <em>逗号分隔，可写 名称:#RRGGBB</em></span>
+              <input name="colors" value="{{ analysis.colors|map(attribute='name')|join(', ') }}">
+            </label>
+            <label class="field">
+              <span class="field-label">图案</span>
+              <input name="pattern" value="{{ analysis.pattern or '' }}" maxlength="80">
+            </label>
+            <label class="field">
+              <span class="field-label">版型</span>
+              <input name="fit" value="{{ analysis.fit or '' }}" maxlength="80">
+            </label>
+            <label class="field field-wide">
+              <span class="field-label">风格标签 <em>如 old_money:92, preppy:50；亲和度 0–100</em></span>
+              <input name="styles" value="{{ styles_text }}">
+            </label>
+          </div>
+        </section>
+
+        <section class="form-section">
+          <div class="form-section-head"><span class="no">02</span><h2>审美坐标</h2><span class="hint">固定 5 档</span></div>
+          <div class="axes">
+            {% for axis in axes %}
+              {% set current = analysis.aesthetics[axis].value %}
+              {% set off_grid = current is not none and current not in steps %}
+              {% set snapped = (current // 25 * 25) if current is not none else 50 %}
+              <div class="axis{% if current is none %} is-unknown{% endif %}">
+                <div class="axis-head">
+                  <span class="axis-name">{{ axis|zh }}</span>
+                  <output>{{ current if current is not none else '未知' }}</output>
+                </div>
+                <input type="range" min="0" max="100" step="25" name="{{ axis }}"
+                       value="{{ snapped }}"
+                       {% if current is none %}disabled{% endif %}
+                       oninput="const a=this.closest('.axis');a.querySelector('output').value=this.value;const k=a.querySelector('input[name$=_keep]');if(k)k.checked=false;">
+                <div class="axis-scale"><span>{{ axis_labels[axis][0] }}</span><span>{{ axis_labels[axis][1] }}</span></div>
+                <div class="axis-flags">
+                  {% if off_grid %}
+                    <label class="check small"><input type="checkbox" name="{{ axis }}_keep" checked> 保留模型原值 {{ current }}</label>
+                  {% endif %}
+                  <label class="check small"><input type="checkbox" name="{{ axis }}_unknown"
+                         {% if current is none %}checked{% endif %}
+                         onchange="const a=this.closest('.axis');const r=a.querySelector('input[type=range]');r.disabled=this.checked;a.querySelector('output').value=this.checked?'未知':r.value;a.classList.toggle('is-unknown',this.checked);"> 不确定</label>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        </section>
+
+        <section class="form-section">
+          <div class="form-section-head"><span class="no">03</span><h2>标签核对</h2><span class="hint">只有亲眼看过才勾</span></div>
+          <div class="grid-form">
+            <div class="field field-wide">
+              <span class="field-label">已核对</span>
+              <label class="check"><input type="checkbox" name="composition_verified" {% if review.composition_verified %}checked{% endif %}> 成分标已核对</label>
+              <label class="check"><input type="checkbox" name="care_label_verified" {% if review.care_label_verified %}checked{% endif %}> 洗标已核对</label>
+              <label class="check"><input type="checkbox" name="brand_size_verified" {% if review.brand_size_verified %}checked{% endif %}> 品牌 / 尺码已核对</label>
+            </div>
+            <label class="field">
+              <span class="field-label">确认的洗护说明</span>
+              <input name="care_instructions_confirmed" value="{{ review.care_instructions_confirmed or '' }}" maxlength="255">
+            </label>
+            <label class="field">
+              <span class="field-label">备注</span>
+              <input name="notes" value="{{ review.notes or '' }}" maxlength="1000">
+            </label>
+          </div>
+        </section>
+      </fieldset>
+
+      {% if editable %}
+        <section class="form-section">
+          <div class="form-section-head"><span class="no">04</span><h2>模型识别依据</h2><span class="hint">人工核对用</span></div>
+          <dl class="facts small">
+            <dt>品类判断</dt><dd>{{ analysis.category_evidence.detail }}<br><span class="meta">置信度 {{ analysis.category_evidence.confidence|pct }} · {{ analysis.category_evidence.source|zh }}</span></dd>
+            <dt>厚度判断</dt><dd>{{ analysis.thickness_evidence.detail }}<br><span class="meta">置信度 {{ analysis.thickness_evidence.confidence|pct }} · {{ analysis.thickness_evidence.source|zh }}</span></dd>
+            <dt>面料猜测</dt><dd>{{ analysis.material.fiber_guess|map('zh')|join("、") or "—" }}<br><span class="meta">{{ analysis.material.guess_evidence.detail }}</span></dd>
+            <dt>成分标原文</dt><dd>{{ analysis.material.composition_label_text or "—" }}</dd>
+            <dt>洗标原文</dt><dd>{{ analysis.care_label_text or "—" }}</dd>
+            <dt>品牌 / 尺码</dt><dd>{{ analysis.brand_label or "—" }} / {{ analysis.size_label or "—" }}</dd>
+            <dt>观察</dt><dd>{{ analysis.observations|join("；") or "—" }}</dd>
+          </dl>
+        </section>
+
+        <div class="row review-actions">
+          <button type="submit">保存草稿</button>
+          {% if mode == "next" %}
+            <button type="submit" formaction="{{ url_for('approve_next', item_key=key) }}" class="primary">批准新版本</button>
+          {% else %}
+            <label class="check small"><input type="checkbox" name="allow_unknown"> 允许未知品类</label>
+            <button type="submit" formaction="{{ url_for('approve', item_key=key) }}" class="primary">批准</button>
+          {% endif %}
+        </div>
+      {% endif %}
     </form>
-    <p class="muted small">上传后可重新分析；新分析只会生成待审核的新版本，不会覆盖已批准的档案。</p>
-  {% else %}
-    <p class="muted small">所有证据角色都已就位。</p>
-  {% endif %}
-  <form method="post" action="{{ url_for('reanalyze', item_key=key) }}" class="row">
-    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <button type="submit">重新分析（生成待审核新版本）</button>
-  </form>
-  {% if jobs_for_item %}
-    <table class="table small">
-      <thead><tr><th>任务</th><th>状态</th><th>次数</th><th>错误</th></tr></thead>
-      <tbody>
-      {% for job in jobs_for_item %}
-        <tr><td>{{ job.kind }}</td><td>{{ job.status }}</td><td>{{ job.attempts }}</td><td class="error">{{ job.error or "" }}</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  {% endif %}
-</section>
+
+    {% if mode == "draft" and state.item_id %}
+      <p class="row"><a class="button ghost" href="{{ url_for('review', item_key=key, mode='next') }}">查看 / 创建新版本</a></p>
+    {% endif %}
+
+    <section class="card">
+      <div class="card-head">
+        <h2>补拍与重新分析</h2>
+        <span class="meta">只生成待审核的新版本，不覆盖已批准的档案</span>
+      </div>
+      {% set taken = state.photos.keys()|list + evidence.keys()|list %}
+      {% set available = roles|reject("equalto", "main")|reject("in", taken)|list %}
+      {% if available %}
+        <form method="post" action="{{ url_for('evidence', item_key=key) }}" enctype="multipart/form-data" class="row">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <select name="role" aria-label="照片角色" style="width:auto;min-width:8rem">
+            {% for role in available %}<option value="{{ role }}">{{ role|photo_role }}</option>{% endfor %}
+          </select>
+          <input type="file" name="photo" accept="image/*" capture="environment" required style="width:auto;flex:1 1 12rem">
+          <button type="submit"><svg class="icon"><use href="#i-upload"/></svg>上传证据图</button>
+        </form>
+      {% else %}
+        <p class="meta">所有证据角色都已就位。</p>
+      {% endif %}
+      <form method="post" action="{{ url_for('reanalyze', item_key=key) }}" class="row">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button type="submit"><svg class="icon"><use href="#i-refresh"/></svg>重新分析（生成待审核新版本）</button>
+      </form>
+      {% if jobs_for_item %}
+        <div class="table-wrap">
+          <table class="table table-queue small">
+            <thead><tr><th>任务</th><th>状态</th><th>次数</th><th>错误</th></tr></thead>
+            <tbody>
+            {% for job in jobs_for_item %}
+              <tr>
+                <td>{{ job.kind|zh }}</td>
+                <td><span class="tag {{ job_tone(job.status) }}">{{ job.status|zh }}</span></td>
+                <td class="num">{{ job.attempts }}</td>
+                <td class="error">{{ job.error or "" }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    </section>
+  </div>
+</div>
 {% endblock %}

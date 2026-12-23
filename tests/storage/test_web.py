@@ -340,6 +340,7 @@ def test_single_user_password_login(tmp_path, photo, sample_profile):
         ok = client.post("/login", data={"username": "msh", "password": "correct horse battery"})
         assert ok.status_code == 302
         assert client.get("/").status_code == 200
+        assert client.get("/login").status_code == 302  # signed in: back to the wardrobe
 
         # The access token stays a fallback for scripts and private networks.
         client.post("/logout")
@@ -400,6 +401,54 @@ def test_review_page_without_a_draft_explains_and_requeues(tmp_path, photo):
         assert len(jobs) == 1 and jobs[0]["kind"] == "analyze"
         assert jobs[0]["status"] == "pending"
         again = client.get(f"/review/{key}").get_data(as_text=True)
-        assert "分析任务 pending" in again
+        assert "分析排队中" in again  # the queue state is shown in Chinese
+    finally:
+        host.stop()
+
+
+def test_unknown_wins_over_keep_model_value(tmp_path, photo, sample_profile):
+    workspace, folder, key = staged_folder(tmp_path, photo, sample_profile)
+    app, host, _queue = start_app(workspace, DatabaseConfig.for_workspace(workspace))
+    try:
+        client = app.test_client()
+        login(client)
+        original = read(folder / "profile.json")["analysis"]
+        axes = ("maturity", "visual_hardness", "premium_look", "formality", "physical_stiffness")
+        form = {
+            "mode": "draft",
+            "name": original["name"],
+            "category": original["category"],
+            "slot": original["slot"],
+            "colors": original["colors"][0]["name"],
+            "thickness": original["thickness"],
+            "styles": "old_money:92",
+            **dict.fromkeys(axes, "50"),
+            **{f"{axis}_keep": "on" for axis in axes},
+            "maturity_unknown": "on",  # the reviewer ticked both: unknown must win
+        }
+        assert client.post(f"/review/{key}/save", data=form).status_code == 302
+        saved = read(folder / "profile.json")["analysis"]["aesthetics"]
+        assert saved["maturity"]["value"] is None
+        assert saved["maturity"]["evidence"]["confidence"] == 0
+        assert saved["visual_hardness"] == original["aesthetics"]["visual_hardness"]
+    finally:
+        host.stop()
+
+
+def test_retry_button_carries_a_csrf_token(tmp_path, photo, sample_profile):
+    workspace, _folder, key = staged_folder(tmp_path, photo, sample_profile)
+    app, host, queue = start_app(workspace, DatabaseConfig.for_workspace(workspace), csrf=True)
+    try:
+        client = app.test_client()
+        login(client)
+        job_id = queue.enqueue("analyze", key)
+        for _ in range(3):  # exhaust the attempts so the job ends as failed
+            job = queue.claim()
+            queue.finish(job["id"], "model offline")
+        page = client.get("/jobs").get_data(as_text=True)
+        assert f'action="/jobs/{job_id}/retry"' in page
+        token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+        assert client.post(f"/jobs/{job_id}/retry", data={"csrf": token}).status_code == 302
+        assert queue.get(job_id)["status"] == "pending"
     finally:
         host.stop()

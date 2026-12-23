@@ -1,31 +1,52 @@
 {% extends "base.html" %}
 {% block title %}任务{% endblock %}
 {% block content %}
-<h1>分析任务</h1>
-<p class="muted small">待处理 {{ jobs.pending }} · 运行中 {{ jobs.running }} · 完成 {{ jobs.done }} · 失败 {{ jobs.failed }}</p>
+<header class="hero">
+  <div>
+    <p class="eyebrow">Queue</p>
+    <h1 class="display">分析任务</h1>
+    <p class="hero-meta">
+      <span class="num">{{ jobs.pending + jobs.running }}</span><span>件进行中</span>
+      <span class="muted">· 完成 {{ jobs.done }} · 失败 {{ jobs.failed }}</span>
+    </p>
+  </div>
+</header>
 
-{% if not jobs_list %}
-  <p class="muted">还没有任务。</p>
-{% endif %}
-
-<table class="table">
-  <thead><tr><th>#</th><th>类型</th><th>衣物</th><th>状态</th><th>尝试</th><th>错误</th><th></th></tr></thead>
-  <tbody>
-  {% for job in jobs_list %}
-    <tr>
-      <td>{{ job.id }}</td>
-      <td>{{ job.kind }}</td>
-      <td><a href="{{ url_for('review', item_key=job.item_key) }}">{{ job.item_key[:8] }}</a></td>
-      <td>{{ job.status }}</td>
-      <td>{{ job.attempts }}/{{ job.max_attempts }}</td>
-      <td class="error small">{{ job.error or "" }}</td>
-      <td>
-        {% if job.status == "failed" %}
-          <form method="post" action="{{ url_for('retry_job', job_id=job.id) }}"><button class="small">重试</button></form>
-        {% endif %}
-      </td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+<section class="card">
+  {% if not jobs_list %}
+    <div class="empty" style="border:0;padding:2.5rem 1rem;margin:0">
+      <svg class="icon"><use href="#i-sparkle"/></svg>
+      <h2 class="display">还没有任务</h2>
+      <p>采集照片后，每件衣物会自动排进分析队列。</p>
+    </div>
+  {% else %}
+    <div class="table-wrap">
+      <table class="table table-queue">
+        <thead>
+          <tr><th>#</th><th>类型</th><th>衣物</th><th>状态</th><th>尝试</th><th>错误</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for job in jobs_list %}
+            <tr>
+              <td class="num">{{ job.id }}</td>
+              <td>{{ job.kind|zh }}</td>
+              <td><a href="{{ url_for('review', item_key=job.item_key) }}">{{ job.item_key[:8] }}</a></td>
+              <td><span class="tag {{ job_tone(job.status) }}">{{ job.status|zh }}</span></td>
+              <td class="num">{{ job.attempts }}/{{ job.max_attempts }}</td>
+              <td class="error small">{{ job.error or "" }}</td>
+              <td>
+                {% if job.status == "failed" %}
+                  <form method="post" action="{{ url_for('retry_job', job_id=job.id) }}" class="inline">
+                    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+                    <button type="submit" class="small">重试</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
 {% endblock %}

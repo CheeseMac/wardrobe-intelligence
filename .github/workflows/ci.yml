@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     env:
       # The bundled PGlite host must run in CI: a missing host is a failure, not a skip.
       WI_REQUIRE_PGLITE: "1"

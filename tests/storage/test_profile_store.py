@@ -103,6 +103,7 @@ def test_catalog_filters_like_the_sql_examples(wardrobe, sample_wardrobe):
     )
     assert names(hit) == ["米白针织衫"]
     assert hit[0]["temperature_source"] == "heuristic" and hit[0]["seasons"] == ["spring", "autumn"]
+    assert hit[0]["category"] == "sweater"  # the model's category, not the native type
     assert names(store.catalog(temp_c=5)) == ["驼色长外套"]
     assert names(store.catalog(style="old_money", style_min=90)) == [  # sorted by code point
         "炭灰西裤",

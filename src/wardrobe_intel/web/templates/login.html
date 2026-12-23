@@ -1,31 +1,44 @@
 {% extends "base.html" %}
 {% block title %}登录{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+{% block main_class %}auth{% endblock %}
 {% block content %}
-<section class="card narrow">
+<section class="auth-card">
+  <p class="eyebrow">Private Wardrobe</p>
+  <h1 class="auth-wordmark">Wardrobe</h1>
+  <p class="meta">衣橱智能 · 仅限本人使用</p>
+  <div class="auth-rule"></div>
+
   {% if auth_configured %}
-    <h1>登录</h1>
     <form method="post">
-      <label for="username">用户名</label>
-      <input id="username" name="username" autocomplete="username" required autofocus>
-      <label for="password">密码</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required>
-      <button type="submit">进入</button>
+      <label class="field" for="username">
+        <span class="field-label">用户名</span>
+        <input id="username" name="username" autocomplete="username" required autofocus>
+      </label>
+      <label class="field" for="password">
+        <span class="field-label">密码</span>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit" class="primary">进入衣橱</button>
     </form>
-    <details>
-      <summary class="muted">使用访问令牌登录</summary>
+    <details class="auth-alt">
+      <summary>使用访问令牌登录</summary>
       <form method="post">
-        <label for="token">令牌</label>
-        <input id="token" name="token" type="password" autocomplete="off" required>
+        <label class="field" for="token">
+          <span class="field-label">访问令牌</span>
+          <input id="token" name="token" type="password" autocomplete="off" required>
+        </label>
         <button type="submit">用令牌进入</button>
       </form>
     </details>
   {% else %}
-    <h1>输入访问令牌</h1>
-    <p class="muted">令牌在启动 <code>wardrobe-intel web</code> 时打印，也存在工作区的 <code>web-token</code> 文件里。</p>
     <form method="post">
-      <label for="token">令牌</label>
-      <input id="token" name="token" type="password" autocomplete="current-password" required autofocus>
-      <button type="submit">进入</button>
+      <p class="meta" style="margin-bottom:1.2rem">启动 <code>wardrobe-intel web</code> 时打印的访问令牌，也存在工作区的 <code>web-token</code> 文件里。</p>
+      <label class="field" for="token">
+        <span class="field-label">访问令牌</span>
+        <input id="token" name="token" type="password" autocomplete="current-password" required autofocus>
+      </label>
+      <button type="submit" class="primary">进入衣橱</button>
     </form>
   {% endif %}
 </section>

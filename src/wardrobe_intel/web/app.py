@@ -48,6 +48,7 @@ from wardrobe_intel.staging import discover_entry, read, records, stage_one, wri
 from wardrobe_intel.storage import DatabaseConfig, PgliteConfig, PgliteHost, served_port
 
 from . import auth as web_auth
+from . import labels
 
 AXES = ("maturity", "visual_hardness", "premium_look", "formality", "physical_stiffness")
 AXIS_LABELS = {
@@ -188,8 +189,13 @@ def apply_form(document: dict, form) -> dict:
         current = analysis["aesthetics"].get(axis, {})
         # Model values are continuous (63, 18, ...) while the sliders have five
         # steps. An untouched model value is kept verbatim, with its evidence,
-        # through an explicit "keep the model value" switch.
-        if form.get(f"{axis}_keep") and current.get("value") is not None:
+        # through an explicit "keep the model value" switch. "Not established"
+        # wins over that switch when the reviewer ticks both.
+        if (
+            not form.get(f"{axis}_unknown")
+            and form.get(f"{axis}_keep")
+            and current.get("value") is not None
+        ):
             continue
         submitted, evidence = _axis_value(form, axis)
         if submitted == current.get("value"):
@@ -274,6 +280,16 @@ def create_app(
         config = replace(config, pglite_port=db_host.port)
     space = Workspace(workspace_path, config)
     app = Flask(__name__)
+    app.jinja_env.filters["zh"] = labels.zh
+    app.jinja_env.filters["pct"] = labels.percent
+    app.jinja_env.filters["photo_role"] = labels.photo_role
+    app.jinja_env.globals["phase_label"] = labels.phase_label
+    app.jinja_env.globals["style_names"] = labels.style_names
+    app.jinja_env.globals["temp_range"] = labels.temp_range
+    app.jinja_env.globals["phase_tone"] = lambda state: labels.tone(
+        state.get("phase"), labels.PHASE_TONE
+    )
+    app.jinja_env.globals["job_tone"] = lambda status: labels.tone(status, labels.JOB_TONE)
     # A distinct cookie name keeps this app's session apart from other apps on
     # the same origin when it is mounted under a path prefix.
     app.config["SESSION_COOKIE_NAME"] = "wardrobe_session"
@@ -382,6 +398,8 @@ def create_app(
                     "令牌不正确。令牌在启动命令的输出里，也保存在工作区的 web-token 文件中。",
                     "error",
                 )
+        if session.get("authenticated"):  # already signed in: no reason to stay here
+            return redirect(_next_target())
         auth_configured = web_auth.load_auth(workspace_path) is not None
         return render_template(
             "login.html", jobs=app.config["QUEUE"].counts(), auth_configured=auth_configured
@@ -731,7 +749,9 @@ def create_app(
             warning = f"暂时读不到衣橱：{exc}"
         folders = space.by_item_id()
         if category:
-            rows = [row for row in rows if row["type"] == category]
+            # The model's category (trench, trousers...), not the native item type
+            # the stand-in table stores (coat, pants).
+            rows = [row for row in rows if (row.get("category") or row["type"]) == category]
         if text:
             rows = [row for row in rows if text in (row["name"] or "").lower()]
         return render_template(
@@ -741,6 +761,8 @@ def create_app(
                 filters=request.args,
                 warning=warning,
                 total=len(rows),
+                style_options=labels.STYLE_OPTIONS,
+                category_options=labels.CATEGORY_OPTIONS,
             ),
         )
 

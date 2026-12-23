@@ -2,35 +2,88 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3eee4">
   <title>{% block title %}衣橱{% endblock %} · Wardrobe Intelligence</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script>
+    // Apply a pinned look before first paint (the toggle below writes it).
+    try {
+      var theme = localStorage.getItem("wi-theme");
+      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    } catch (error) {}
+  </script>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
-<body>
-<header class="topbar">
-  <a class="brand" href="{{ url_for('wardrobe') }}">衣橱</a>
-  <nav>
-    <a href="{{ url_for('wardrobe') }}">衣橱</a>
-    <a href="{{ url_for('capture') }}">采集</a>
-    <a href="{{ url_for('review_list') }}">审核{% if jobs.pending or jobs.running %} <span class="pill">{{ jobs.pending + jobs.running }}</span>{% endif %}</a>
-    <a href="{{ url_for('jobs') }}">任务{% if jobs.failed %} <span class="pill warn">{{ jobs.failed }}</span>{% endif %}</a>
-    <a href="{{ url_for('export') }}">导出</a>
-    <form method="post" action="{{ url_for('logout') }}" class="inline">
-      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <button class="link">退出</button>
-    </form>
-  </nav>
+<body class="{% block body_class %}{% endblock %}">
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-hanger" viewBox="0 0 24 24"><path d="M12 9V7.8c0-.9.7-1.4 1.4-1.4a1.9 1.9 0 1 0-1.9-1.9"/><path d="M12 9 3.8 15a1 1 0 0 0 .6 1.8h15.2a1 1 0 0 0 .6-1.8L12 9Z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l1.6-2.3h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.2 12.3 2.6 2.6 5-5.4"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5m0 0 4 4m-4-4-4 4M5 20h14"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5m5-5-5 5 5 5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.4-4.4L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 13a8 8 0 0 0 14.4 4.4L20 15.5"/><path d="M20 20v-4.5h-4.5"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h4M15 8.5l3.5 3.5-3.5 3.5M18.5 12H9"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1.5"/><circle cx="9" cy="10" r="1.5"/><path d="m5 17 4.5-4.5 3 3L16 12l3.5 3.5"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.4l-1.9-5.6L4.5 10.9 10.1 9Z"/><path d="M19 16.5v3M17.5 18h3"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></symbol>
+</svg>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="{{ url_for('wardrobe') }}">
+      <span class="brand-word">Wardrobe<em> Intelligence</em></span>
+      <span class="brand-sub">私人衣橱</span>
+    </a>
+    <div class="header-tools">
+    {% if session.get('authenticated') %}
+    <nav class="nav" aria-label="主导航">
+      <a href="{{ url_for('wardrobe') }}" {% if request.endpoint == 'wardrobe' %}aria-current="page"{% endif %}>衣橱</a>
+      <a href="{{ url_for('capture') }}" {% if request.endpoint == 'capture' %}aria-current="page"{% endif %}>采集</a>
+      <a href="{{ url_for('review_list') }}" {% if request.endpoint in ['review', 'review_list'] %}aria-current="page"{% endif %}>审核{% if jobs.pending or jobs.running %} <span class="count">{{ jobs.pending + jobs.running }}</span>{% endif %}</a>
+      <a href="{{ url_for('jobs') }}" {% if request.endpoint == 'jobs' %}aria-current="page"{% endif %}>任务{% if jobs.failed %} <span class="count warn">{{ jobs.failed }}</span>{% endif %}</a>
+      <a href="{{ url_for('export') }}" {% if request.endpoint == 'export' %}aria-current="page"{% endif %}>导出</a>
+      <form method="post" action="{{ url_for('logout') }}" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="link" type="submit">退出</button>
+      </form>
+    </nav>
+    {% endif %}
+    <button class="icon-button" type="button" data-theme-toggle aria-label="切换深色 / 浅色外观" title="切换深色 / 浅色外观">
+      <svg class="icon"><use href="#i-moon"/></svg>
+    </button>
+    </div>
+  </div>
 </header>
-<main>
+
+<main id="main" class="wrap {% block main_class %}{% endblock %}">
   {% with messages = get_flashed_messages(with_categories=true) %}
-    {% for category, message in messages %}
-      <p class="flash {{ category }}">{{ message }}</p>
-    {% endfor %}
+    {% if messages %}<div class="flashes">{% for category, message in messages %}<p class="flash {{ category }}">{{ message }}</p>{% endfor %}</div>{% endif %}
   {% endwith %}
   {% block content %}{% endblock %}
 </main>
-<footer>
-  <p>本地单用户应用 · 后端 {{ backend }} · 请勿把此端口暴露到公网；手机请通过私有网络访问。</p>
+
+{% if session.get('authenticated') %}
+<nav class="tabbar" aria-label="主导航">
+  <a href="{{ url_for('wardrobe') }}" {% if request.endpoint == 'wardrobe' %}aria-current="page"{% endif %}><svg class="icon"><use href="#i-hanger"/></svg>衣橱</a>
+  <a href="{{ url_for('capture') }}" {% if request.endpoint == 'capture' %}aria-current="page"{% endif %}><svg class="icon"><use href="#i-camera"/></svg>采集</a>
+  <a href="{{ url_for('review_list') }}" {% if request.endpoint in ['review', 'review_list'] %}aria-current="page"{% endif %}><svg class="icon"><use href="#i-check"/></svg>审核{% if jobs.pending or jobs.running %}<span class="count">{{ jobs.pending + jobs.running }}</span>{% endif %}</a>
+  <a href="{{ url_for('jobs') }}" {% if request.endpoint == 'jobs' %}aria-current="page"{% endif %}><svg class="icon"><use href="#i-list"/></svg>任务{% if jobs.failed %}<span class="count warn">{{ jobs.failed }}</span>{% endif %}</a>
+  <a href="{{ url_for('export') }}"><svg class="icon"><use href="#i-download"/></svg>导出</a>
+</nav>
+{% endif %}
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>Wardrobe Intelligence</span>
+    <span>单用户私有衣橱 · 后端 {{ backend }}</span>
+  </div>
 </footer>
 </body>
 </html>

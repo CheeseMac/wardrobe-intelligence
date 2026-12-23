@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wardrobe-intelligence"
-version = "0.4.2"
+version = "0.5.0"
 description = "Review-first wardrobe intelligence: garment photo intake, evidence-backed profiles, care/temperature rules and a queryable wardrobe database (PGlite for development, PostgreSQL/Wardrowbe in production)."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -33,6 +33,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
     "pydantic>=2.8,<3",
@@ -68,7 +69,12 @@ include = ["wardrobe_intel*"]
 wardrobe_intel = ["*.json", "*.txt"]
 "wardrobe_intel.storage" = ["sql/*.sql"]
 "wardrobe_intel.pglite_host" = ["host.mjs", "package.json", "package-lock.json"]
-"wardrobe_intel.web" = ["templates/*.html", "static/*.css"]
+"wardrobe_intel.web" = [
+    "templates/*.html",
+    "static/*.css",
+    "static/*.js",
+    "static/fonts/*",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -83,8 +89,9 @@ extend-exclude = ["src/wardrobe_intel/pglite_host"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "RET", "RUF"]
-# User-facing messages are Chinese: full-width punctuation is intended there.
-allowed-confusables = ["，", "；", "：", "（", "）", "、"]
+# User-facing messages are Chinese: full-width punctuation is intended there,
+# and temperature ranges use an en dash (12–22°C) on purpose.
+allowed-confusables = ["，", "；", "：", "（", "）", "、", "–"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests build fixtures, monkeypatch state and assert with plain prints.

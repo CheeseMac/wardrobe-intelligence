@@ -216,6 +216,7 @@ class ProfileStore:
         statement = (
             "SELECT item_id, name, type, maturity, visual_hardness, premium_look, "
             "temp_min_c, temp_max_c, "
+            "document #>> '{profile,analysis,category}' AS category, "
             "document #> '{profile,analysis,styles}' AS styles, "
             "document #>> '{derived,temperature,source}' AS temperature_source, "
             "document #> '{derived,seasons}' AS seasons, "

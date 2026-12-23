@@ -720,7 +720,7 @@ wheels = [
 
 [[package]]
 name = "wardrobe-intelligence"
-version = "0.4.2"
+version = "0.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "flask" },

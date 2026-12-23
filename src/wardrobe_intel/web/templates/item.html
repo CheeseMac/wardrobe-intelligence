@@ -2,64 +2,109 @@
 {% block title %}{{ document.profile.analysis.name if document else "衣物" }}{% endblock %}
 {% block content %}
 {% set analysis = document.profile.analysis if document else none %}
-<h1>{{ analysis.name if analysis else state.label }}</h1>
-<p class="muted small">{{ state.phase }} · 修订 {{ document.profile.schema_version if document else "-" }} · ID {{ item_id[:8] }}</p>
 
-<section class="photos">
-  {% for name in photo_names %}
-    <figure><img src="{{ url_for('media', item_key=key, name=name) }}" alt="{{ name }}"><figcaption>{{ name[:-4] }}</figcaption></figure>
-  {% endfor %}
-</section>
+<header class="item-hero">
+  <figure class="item-photo{% if not photo_names %} thumb placeholder{% endif %}">
+    {% if photo_names %}
+      <img src="{{ url_for('media', item_key=key, name='main.jpg' if 'main.jpg' in photo_names else photo_names[0]) }}" alt="{{ analysis.name if analysis else '' }}">
+    {% else %}
+      无预览
+    {% endif %}
+  </figure>
+  <div>
+    <p class="eyebrow">Lookbook · {{ item_id[:8] }}</p>
+    <h1 class="display">{{ analysis.name if analysis else state.label }}</h1>
+    <p class="meta">
+      <span class="tag {{ phase_tone(state) }}">{{ state.phase|zh }}</span>
+      {% if revisions %}<span style="margin-left:.5rem">第 {{ revisions[-1].revision }} 版</span>{% endif %}
+    </p>
+    {% if analysis %}
+      <p class="meta" style="margin-top:.5rem">{{ analysis.category|zh }} · {{ analysis.slot|zh }} · {{ analysis.thickness|zh }}{% if analysis.fit %} · {{ analysis.fit }}{% endif %}</p>
+      {% set names = style_names(analysis.styles, 3) %}
+      {% if names %}
+        <div class="tag-row">
+          {% for name in names %}<span class="tag accent">{{ name }}</span>{% endfor %}
+        </div>
+      {% endif %}
+      <p class="temp-display">{{ temp_range(derived.temperature.min_c, derived.temperature.max_c) }}</p>
+      <p class="temp-label">适穿温度 · {{ derived.temperature.source|zh }}{% if derived.seasons %} · 适合{{ derived.seasons|map('zh')|join('、') }}{% endif %}</p>
+    {% endif %}
+    <div class="row hero-actions" style="margin-top:1.4rem">
+      {% if state.phase == "approved" %}
+        <form method="post" action="{{ url_for('sync_item', item_key=key) }}" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <button type="submit" class="primary">同步入库</button>
+        </form>
+      {% endif %}
+      <a class="button" href="{{ url_for('review', item_key=key, mode='next') }}">补拍 / 重新分析</a>
+      <a class="button ghost" href="{{ url_for('item_json', item_id=item_id) }}">导出 JSON</a>
+      <a class="button ghost" href="{{ url_for('wardrobe') }}">返回衣橱</a>
+      {% if has_next %}<span class="tag accent">有新版本待批准</span>{% endif %}
+      {% if pending %}<span class="tag">分析{{ pending.status|zh }}</span>{% endif %}
+    </div>
+  </div>
+</header>
 
 {% if document %}
-  <section class="card">
-    <h2>档案</h2>
+  <section class="section">
+    <div class="section-head"><h2 class="display">档案</h2></div>
     <dl class="facts">
-      <dt>品类 / 穿搭位</dt><dd>{{ analysis.category }} / {{ analysis.slot }}</dd>
-      <dt>颜色</dt><dd>{{ analysis.colors|map(attribute='name')|join(", ") }}</dd>
-      <dt>厚度</dt><dd>{{ analysis.thickness }}</dd>
-      <dt>审美</dt>
+      <dt>品类 / 穿搭位</dt><dd>{{ analysis.category|zh }} / {{ analysis.slot|zh }}</dd>
+      <dt>颜色</dt>
       <dd>
-        成熟 {{ analysis.aesthetics.maturity.value if analysis.aesthetics.maturity.value is not none else "未知" }} ·
-        硬朗 {{ analysis.aesthetics.visual_hardness.value if analysis.aesthetics.visual_hardness.value is not none else "未知" }} ·
-        贵气 {{ analysis.aesthetics.premium_look.value if analysis.aesthetics.premium_look.value is not none else "未知" }} ·
-        正式 {{ analysis.aesthetics.formality.value if analysis.aesthetics.formality.value is not none else "未知" }} ·
-        挺度 {{ analysis.aesthetics.physical_stiffness.value if analysis.aesthetics.physical_stiffness.value is not none else "未知" }}
+        {% for color in analysis.colors %}
+          {% if color.hex %}<span class="swatch" style="background:{{ color.hex }}" title="{{ color.hex }}"></span>{% endif %}{{ color.name }}{% if not loop.last %} · {% endif %}
+        {% else %}—{% endfor %}
+        {% if analysis.pattern %}<span class="meta"> · {{ analysis.pattern }}</span>{% endif %}
       </dd>
-      <dt>风格</dt><dd>{{ analysis.styles|map(attribute='tag')|join(", ") or "-" }}</dd>
-      <dt>适穿</dt>
-      <dd>{{ derived.temperature.min_c if derived.temperature.min_c is not none else "?" }}–{{ derived.temperature.max_c if derived.temperature.max_c is not none else "?" }} °C（{{ derived.temperature.source }}）</dd>
-      <dt>季节</dt><dd>{{ derived.seasons|join(", ") or "-" }}</dd>
-      <dt>洗护</dt><dd>{{ derived.care.state }}{% if derived.care.instructions %} · {{ derived.care.instructions }}{% endif %}</dd>
+      <dt>厚度</dt><dd>{{ analysis.thickness|zh }}{% if analysis.material.construction != "unknown" %} · {{ analysis.material.construction|zh }}{% endif %}</dd>
+      <dt>风格</dt><dd>{% for tag in analysis.styles %}<span class="tag{% if loop.first %} accent{% endif %}">{{ tag.tag|zh }} {{ tag.affinity }}</span> {% else %}—{% endfor %}</dd>
+      <dt>面料</dt>
+      <dd>
+        {% if analysis.material.label_composition %}
+          {% for part in analysis.material.label_composition %}{{ part.fiber|zh }} {{ part.percent|int }}%{% if not loop.last %} · {% endif %}{% endfor %}
+        {% else %}{{ analysis.material.fiber_guess|map('zh')|join('、') or '—' }}{% endif %}
+      </dd>
+      <dt>洗护</dt><dd>{{ derived.care.state|zh }}{% if derived.care.instructions %} · {{ derived.care.instructions }}{% endif %}</dd>
       <dt>收纳</dt><dd>{{ derived.storage_advice }}</dd>
-      <dt>待确认</dt><dd>{{ derived.review_flags|join(", ") or "无" }}</dd>
+      <dt>待确认</dt><dd>{{ derived.review_flags|map('zh')|join('、') or '无' }}</dd>
     </dl>
   </section>
 
-  <section class="card">
-    <h2>修订历史</h2>
-    <table class="table small">
-      <thead><tr><th>版本</th><th>时间</th><th>哈希</th></tr></thead>
-      <tbody>
-      {% for row in revisions %}
-        <tr><td>{{ row.revision }}</td><td>{{ row.approved_at }}</td><td>{{ row.profile_hash[:12] }}</td></tr>
+  <section class="section">
+    <div class="section-head"><h2 class="display">审美坐标</h2></div>
+    <div class="meters">
+      {% for axis in ['maturity', 'visual_hardness', 'premium_look', 'formality', 'physical_stiffness'] %}
+        {% set value = analysis.aesthetics[axis].value %}
+        <div class="meter">
+          <div class="meter-head"><span>{{ axis|zh }}</span><span class="num">{{ value if value is not none else '未知' }}</span></div>
+          <div class="meter-bar"><i style="--v: {{ value or 0 }}%"></i></div>
+        </div>
       {% endfor %}
-      </tbody>
-    </table>
+    </div>
   </section>
-{% endif %}
 
-<section class="card row">
-  {% if state.phase == "approved" %}
-    <form method="post" action="{{ url_for('sync_item', item_key=key) }}" class="inline">
-      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <button type="submit" class="primary">同步入库</button>
-    </form>
+  {% if derived.care_risks %}
+    <section class="section">
+      <div class="section-head"><h2 class="display">洗护提示</h2></div>
+      <ul class="risk-list">{% for risk in derived.care_risks %}<li>{{ risk }}</li>{% endfor %}</ul>
+    </section>
   {% endif %}
-  <a class="button" href="{{ url_for('review', item_key=key, mode='next') }}">补拍 / 重新分析</a>
-  <a class="button ghost" href="{{ url_for('item_json', item_id=item_id) }}">导出 JSON</a>
-  <a class="button ghost" href="{{ url_for('wardrobe') }}">返回衣橱</a>
-  {% if has_next %}<span class="pill">有新版本待批准</span>{% endif %}
-  {% if pending %}<span class="pill">分析{{ pending.status }}</span>{% endif %}
-</section>
+
+  {% if revisions %}
+    <section class="section">
+      <div class="section-head"><h2 class="display">修订历史</h2></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>版本</th><th>时间</th><th>哈希</th></tr></thead>
+          <tbody>
+            {% for row in revisions %}
+              <tr><td class="num">v{{ row.revision }}</td><td>{{ row.approved_at }}</td><td class="muted small">{{ row.profile_hash[:12] }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+{% endif %}
 {% endblock %}
