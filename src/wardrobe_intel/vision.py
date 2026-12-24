@@ -74,7 +74,7 @@ class VisionClient:
 
     def analyze(self, photos: dict[str, Path]):
         prompt = files("wardrobe_intel").joinpath("vision_prompt.txt").read_text(encoding="utf-8")
-        schema = json.dumps(Analysis.model_json_schema(), ensure_ascii=False)
+        schema = _analysis_schema()
         content = [{"type": "text", "text": "以下图片属于一件衣服。返回符合 schema 的 JSON。"}]
         for role, p in photos.items():
             encoded = base64.b64encode(p.read_bytes()).decode("ascii")
@@ -90,7 +90,10 @@ class VisionClient:
         payload = {
             "model": self.model,
             "messages": [
-                {"role": "system", "content": prompt + "\nJSON Schema:\n" + schema},
+                {
+                    "role": "system",
+                    "content": prompt + "\nJSON Schema:\n" + json.dumps(schema, ensure_ascii=False),
+                },
                 {"role": "user", "content": content},
             ],
         }
@@ -114,10 +117,49 @@ class VisionClient:
                 f"AI {hint}（finish_reason={reason}）。思考型模型会先消耗输出额度，"
                 "不要设置过小的 AI_MAX_TOKENS"
             )
-        return Analysis.model_validate(_load_json(raw)), raw
+        answer = _prune_to_schema(_load_json(raw), schema, schema.get("$defs", {}))
+        return Analysis.model_validate(answer), raw
 
     def close(self):
         self.client.close()
+
+
+_ANALYSIS_SCHEMA: dict | None = None
+
+
+def _analysis_schema() -> dict:
+    global _ANALYSIS_SCHEMA
+    if _ANALYSIS_SCHEMA is None:
+        _ANALYSIS_SCHEMA = Analysis.model_json_schema()
+    return _ANALYSIS_SCHEMA
+
+
+def _prune_to_schema(value, schema: dict, defs: dict):
+    """Drop fields the schema does not declare; leave declared values untouched.
+
+    A model sometimes adds harmless extra keys (``"category_evidence_note": null``)
+    that ``extra="forbid"`` would reject although every declared field is fine.
+    Types, enums, ranges and required fields are not relaxed here: Pydantic still
+    validates them exactly as before.
+    """
+    if "$ref" in schema:
+        name = schema["$ref"].rsplit("/", 1)[-1]
+        return _prune_to_schema(value, defs[name], defs)
+    if "anyOf" in schema:
+        options = [option for option in schema["anyOf"] if option.get("type") != "null"]
+        if value is None or len(options) != 1:
+            return value  # Optional null, or a real union left to Pydantic
+        return _prune_to_schema(value, options[0], defs)
+    if isinstance(value, dict) and schema.get("properties"):
+        properties = schema["properties"]
+        return {
+            key: _prune_to_schema(item, properties[key], defs)
+            for key, item in value.items()
+            if key in properties
+        }
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        return [_prune_to_schema(item, schema["items"], defs) for item in value]
+    return value
 
 
 def _load_json(raw: str) -> dict:

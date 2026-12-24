@@ -86,6 +86,31 @@ def test_non_json_output_is_an_error(tmp_path, photo, content):
     client.close()
 
 
+def test_extra_fields_invented_by_the_model_are_dropped(tmp_path, photo, sample_profile):
+    # The real gateway run returned these two null "note" keys and nothing else wrong.
+    analysis = sample_profile()["analysis"]
+    analysis["category_evidence_note"] = None
+    analysis["aesthetics_evidence"] = None
+    analysis["aesthetics"]["maturity"]["note"] = None  # nested stray key
+    analysis["colors"][0]["note"] = "stray"
+
+    def handler(request):
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": json.dumps(analysis)}}]}
+        )
+
+    client = VisionClient(
+        "http://localhost:11434/v1", "", "mock", transport=mock_transport(handler)
+    )
+    try:
+        parsed, _raw = client.analyze({"main": photo(tmp_path / "main.jpg")})
+        assert parsed.category == "sweater"
+        assert parsed.aesthetics.maturity.value == 63  # declared fields untouched
+        assert parsed.colors[0].name  # colours survive pruning
+    finally:
+        client.close()
+
+
 def test_schema_violations_are_rejected(tmp_path, photo, sample_profile):
     analysis = sample_profile()["analysis"]
     analysis["aesthetics"]["maturity"]["value"] = 500

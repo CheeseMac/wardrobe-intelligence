@@ -2,6 +2,12 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [0.5.2] - Unreleased
+
+### 修复
+
+- **模型多写的字段不再让整份结果作废**：经 new-api 网关调用 deepseek-flash 时，模型偶尔会附带 schema 之外的 `null` 字段（实测 `category_evidence_note`、`aesthetics_evidence`），`extra="forbid"` 会把整份合法结果拒掉。现在客户端在边界按 JSON Schema 把未声明的字段剪掉；schema 声明内的类型、枚举、范围、必填项仍严格校验。
+
 ## [0.5.1] - Unreleased
 
 接入真实视觉模型：deepseek-flash（多模态）实测可用。

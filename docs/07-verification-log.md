@@ -2,6 +2,27 @@
 
 只记录**实际运行过**的验证：日期、环境、命令、结果，以及没有验证的部分。文档里凡是写“已验证”，都应能在这里找到对应条目。
 
+## 2026-12-24 · v0.5.2 模型多写字段的容错
+
+### 起因（服务器实测）
+
+经服务器本机 new-api 网关（`deepseek-flash`）做冒烟测试时，针织衫图片通过（10.5 秒），风衣图片验证失败：模型多返回了两个 schema 之外的字段 `category_evidence_note: null`、`aesthetics_evidence: null`，`extra="forbid"` 报错；其余声明字段全部合法。部署脚本按设计回滚了配置。
+
+### 修复
+
+- `VisionClient` 在 `Analysis.model_validate` 之前按 `Analysis` 的 JSON Schema 递归剪掉未声明的字段（含嵌套对象与数组元素）；声明内的类型、枚举、范围、必填项照旧严格校验。
+- 测试：`test_extra_fields_invented_by_the_model_are_dropped`（复现本次两条多余字段 + 嵌套多余字段；声明字段不变）；原有 schema 违规测试仍通过。
+
+### 结果
+
+| 项 | 结果 |
+|---|---|
+| `tests/test_vision.py` | 15 passed |
+| Python 3.12.10，`WI_REQUIRE_PGLITE=1 pytest` | **197 passed**，168.68 秒（v0.5.1 为 196） |
+| 更新后真实复跑（官方接口，风衣图） | 10.3 秒通过：浅卡其长款腰带风衣 / `trench / outerwear / medium`，声明字段完整 |
+| CI | 本提交推送后由 Actions 执行（ubuntu/windows × Python 3.11–3.14），结果以 Actions 为准 |
+| 服务器启用 | 待用户重跑 `upgrade.sh --key` 后用同一张风衣图复验 |
+
 ## 2026-12-24 · v0.5.1 接入真实视觉模型（deepseek-flash）
 
 ### 内容
